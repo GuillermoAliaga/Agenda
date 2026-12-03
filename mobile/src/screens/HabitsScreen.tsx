@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
-  Modal,
-  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,113 +9,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import AppIcon from "../components/AppIcon";
 import { apiRequest } from "../api/client";
+import { getCached, getCachedSync, setCached } from "../cache/store";
 import { useTheme } from "../theme";
+import AppIcon from "../components/AppIcon";
 
 const WEEKLY_MARKER = "__weekly__";
 
-type HabitFrequency = "daily" | "weekly";
-type HabitOptionKey =
-  | "serie"
-  | "leer_hojas"
-  | "leer_min"
-  | "agua"
-  | "gimnasio"
-  | "diario"
-  | "personalizado";
-
-interface HabitOptionConfig {
-  key: HabitOptionKey;
-  label: string;
-  description: string;
-  badge: string;
-  icon: string;
-  frequency: HabitFrequency;
-  name: string;
-  unit: string;
-  goal: string;
-}
-
-const HABIT_OPTIONS: HabitOptionConfig[] = [
-  {
-    key: "serie",
-    label: "Serie (Episodios)",
-    description: "Mide cuántos episodios ves",
-    badge: "ep",
-    icon: "📺",
-    frequency: "daily",
-    name: "Serie",
-    unit: "ep",
-    goal: "2",
-  },
-  {
-    key: "leer_hojas",
-    label: "Leer (Hojas)",
-    description: "Mide tu lectura por páginas/hojas",
-    badge: "hojas",
-    icon: "📖",
-    frequency: "daily",
-    name: "Leer",
-    unit: "hojas",
-    goal: "20",
-  },
-  {
-    key: "leer_min",
-    label: "Leer (Tiempo / min)",
-    description: "Mide tu lectura por minutos",
-    badge: "min",
-    icon: "⏱️",
-    frequency: "daily",
-    name: "Leer",
-    unit: "min",
-    goal: "30",
-  },
-  {
-    key: "agua",
-    label: "Beber agua (Litros)",
-    description: "Meta diaria de hidratación",
-    badge: "L",
-    icon: "💧",
-    frequency: "daily",
-    name: "Beber agua",
-    unit: "L",
-    goal: "3",
-  },
-  {
-    key: "gimnasio",
-    label: "Gimnasio (Por semana)",
-    description: "Entrenamientos semanales",
-    badge: "sem",
-    icon: "🏋️",
-    frequency: "weekly",
-    name: "Gimnasio",
-    unit: "",
-    goal: "3",
-  },
-  {
-    key: "diario",
-    label: "Hábito diario (Sí / No)",
-    description: "Marca un check cada día",
-    badge: "diario",
-    icon: "✓",
-    frequency: "daily",
-    name: "Caminar",
-    unit: "",
-    goal: "",
-  },
-  {
-    key: "personalizado",
-    label: "Personalizado",
-    description: "Elige diario o semanal, unidad y meta",
-    badge: "libre",
-    icon: "✨",
-    frequency: "daily",
-    name: "",
-    unit: "",
-    goal: "",
-  },
-];
+type HabitFrequency = "daily" | "quantifiable" | "weekly";
 
 export type HabitItem = {
   id: number;
@@ -183,39 +82,19 @@ function getDailyStreak(habit: HabitItem, todayStr: string): number {
   return streak;
 }
 
-function getCellColors(
-  value: number,
-  goal: number,
-  weekly: boolean,
-  darkMode: boolean
-): { bg: string; text: string } {
-  if (!value || value <= 0) {
-    return darkMode
-      ? { bg: "#1F1F24", text: "#71717A" }
-      : { bg: "#F4F4F5", text: "#A1A1AA" };
-  }
-  if (weekly) {
-    return { bg: "#2563EB", text: "#FFFFFF" };
-  }
-  const ratio = value / Math.max(1, goal);
-  if (ratio < 0.35) {
-    return darkMode
-      ? { bg: "#172554", text: "#BFDBFE" }
-      : { bg: "#DBEAFE", text: "#1E40AF" };
-  }
-  if (ratio < 0.7) {
-    return darkMode
-      ? { bg: "#1E40AF", text: "#FFFFFF" }
-      : { bg: "#93C5FD", text: "#172554" };
-  }
-  if (ratio < 1) {
-    return { bg: "#3B82F6", text: "#FFFFFF" };
-  }
-  return { bg: "#2563EB", text: "#FFFFFF" };
+function normalizeHabits(raw: unknown): HabitItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((h: any) => ({
+    id: Number(h.id),
+    name: String(h.name ?? ""),
+    unit: String(h.unit ?? ""),
+    goal: Math.max(1, Number(h.goal ?? 1)),
+    logs: h.logs && typeof h.logs === "object" ? h.logs : {},
+  }));
 }
 
 export default function HabitsScreen({ token }: Props) {
-  const { darkMode, colors } = useTheme();
+  const { colors } = useTheme();
   const todayStr = formatDate(new Date());
   const currentWeekDates = getCurrentWeekDates(todayStr);
 
@@ -223,17 +102,6 @@ export default function HabitsScreen({ token }: Props) {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
-
-  const [habits, setHabits] = useState<HabitItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-
-  const [habitFrequency, setHabitFrequency] = useState<HabitFrequency>("daily");
-  const [selectedOption, setSelectedOption] = useState<HabitOptionKey>("personalizado");
-  const [presetModalOpen, setPresetModalOpen] = useState(false);
-  const [newHabitName, setNewHabitName] = useState("");
-  const [newHabitUnit, setNewHabitUnit] = useState("");
-  const [newHabitGoal, setNewHabitGoal] = useState("");
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
@@ -243,80 +111,79 @@ export default function HabitsScreen({ token }: Props) {
     year: "numeric",
   });
 
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const monthDates = Array.from({ length: daysInMonth }, (_, i) =>
-    formatDate(new Date(year, month, i + 1))
+  const [habits, setHabits] = useState<HabitItem[]>(() =>
+    normalizeHabits(getCachedSync(`habits_${monthKey}`))
   );
+  const [syncing, setSyncing] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const monthChunks: { dateStr: string; dayNumber: number }[][] = [];
-  for (let i = 0; i < monthDates.length; i += 7) {
-    monthChunks.push(
-      monthDates.slice(i, i + 7).map((dateStr, offset) => ({
-        dateStr,
-        dayNumber: i + offset + 1,
-      }))
-    );
-  }
+  // Formulario nuevo hábito
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState("");
+  const [frequency, setFrequency] = useState<HabitFrequency>("daily");
+  const [goalInput, setGoalInput] = useState("1");
+  const [unitInput, setUnitInput] = useState("");
+  const [creating, setCreating] = useState(false);
 
-  const changeMonth = (delta: number) => {
-    setCurrentMonth(new Date(year, month + delta, 1));
-  };
+  const loadHabits = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      else setSyncing(true);
 
-  const loadHabits = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await apiRequest(
-        `/habits/month?month=${encodeURIComponent(monthKey)}`,
-        { method: "GET" },
-        token
-      );
-      setHabits(Array.isArray(data) ? data : []);
-    } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudieron cargar los hábitos.");
-    } finally {
-      setLoading(false);
-    }
-  }, [token, monthKey]);
+      // 1. Pintar caché local inmediatamente si existe
+      const cached = await getCached<unknown>(`habits_${monthKey}`);
+      if (Array.isArray(cached)) {
+        setHabits(normalizeHabits(cached));
+      } else if (!isRefresh) {
+        setHabits([]);
+      }
+
+      // 2. Sincronizar con el servidor en segundo plano
+      try {
+        const data = await apiRequest(
+          `/habits/month?month=${encodeURIComponent(monthKey)}`,
+          { method: "GET" },
+          token
+        );
+        const normalized = normalizeHabits(data);
+        setHabits(normalized);
+        setCached(`habits_${monthKey}`, normalized);
+      } catch (err: any) {
+        if (isRefresh) {
+          Alert.alert("Error", err?.message || "No se pudieron cargar los hábitos.");
+        }
+      } finally {
+        setSyncing(false);
+        setRefreshing(false);
+      }
+    },
+    [token, monthKey]
+  );
 
   useEffect(() => {
     loadHabits();
   }, [loadHabits]);
 
-  const applyHabitOption = (optionKey: HabitOptionKey) => {
-    const opt = HABIT_OPTIONS.find((item) => item.key === optionKey);
-    if (!opt) return;
-
-    setSelectedOption(opt.key);
-    setHabitFrequency(opt.frequency);
-    setNewHabitName(opt.name);
-    setNewHabitUnit(opt.unit);
-    setNewHabitGoal(opt.goal);
-    setPresetModalOpen(false);
+  const changeMonth = (delta: number) => {
+    const next = new Date(year, month + delta, 1);
+    const nextMonthKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
+    const cachedNext = getCachedSync(`habits_${nextMonthKey}`);
+    setHabits(Array.isArray(cachedNext) ? normalizeHabits(cachedNext) : []);
+    setCurrentMonth(next);
   };
 
-  const handleFrequencySwitch = (freq: HabitFrequency) => {
-    setHabitFrequency(freq);
-    setSelectedOption("personalizado");
-    if (freq === "weekly") {
-      setNewHabitUnit("");
-      const num = Number(newHabitGoal);
-      if (!num || num < 1 || num > 7) setNewHabitGoal("3");
-    } else if (newHabitUnit === "") {
-      setNewHabitGoal("");
-    }
-  };
+  async function handleCreateHabit() {
+    const cleanName = name.trim();
+    if (!cleanName || creating) return;
 
-  async function handleAddHabit() {
-    const cleanName = newHabitName.trim();
-    if (!cleanName || creating) {
-      Alert.alert("Campo requerido", "Escribe un nombre para el hábito.");
-      return;
-    }
-
-    const isWeekly = habitFrequency === "weekly";
-    const parsedGoal = isWeekly
-      ? Math.min(7, Math.max(1, Number(newHabitGoal) || 3))
-      : Math.max(1, Number(newHabitGoal) || 1);
+    const parsedGoal = Math.max(1, parseInt(goalInput, 10) || 1);
+    const finalGoal = frequency === "daily" ? 1 : parsedGoal;
+    const finalUnit =
+      frequency === "weekly"
+        ? WEEKLY_MARKER
+        : frequency === "quantifiable"
+        ? unitInput.trim()
+        : "";
 
     setCreating(true);
     try {
@@ -326,26 +193,32 @@ export default function HabitsScreen({ token }: Props) {
           method: "POST",
           body: JSON.stringify({
             name: cleanName,
-            unit: isWeekly ? WEEKLY_MARKER : newHabitUnit.trim(),
-            goal: parsedGoal,
+            goal: finalGoal,
+            unit: finalUnit,
           }),
         },
         token
       );
 
-      const newHabit: HabitItem = {
-        id: created.id,
-        name: created.name,
-        unit: created.unit ?? (isWeekly ? WEEKLY_MARKER : newHabitUnit.trim()),
-        goal: created.goal ?? parsedGoal,
-        logs: {},
+      const newItem: HabitItem = {
+        id: Number(created.id),
+        name: String(created.name ?? cleanName),
+        unit: String(created.unit ?? finalUnit),
+        goal: Math.max(1, Number(created.goal ?? finalGoal)),
+        logs: created.logs && typeof created.logs === "object" ? created.logs : {},
       };
 
-      setHabits((prev) => [...prev, newHabit]);
-      setNewHabitName("");
-      setNewHabitUnit("");
-      setNewHabitGoal(isWeekly ? "3" : "");
-      setSelectedOption("personalizado");
+      setHabits((prev) => {
+        const next = prev.some((h) => h.id === newItem.id) ? prev : [...prev, newItem];
+        setCached(`habits_${monthKey}`, next);
+        return next;
+      });
+
+      setName("");
+      setGoalInput("1");
+      setUnitInput("");
+      setFrequency("daily");
+      setShowForm(false);
     } catch (err: any) {
       Alert.alert("Error", err?.message || "No se pudo crear el hábito.");
     } finally {
@@ -353,21 +226,28 @@ export default function HabitsScreen({ token }: Props) {
     }
   }
 
-  async function updateHabitValue(habit: HabitItem, dateStr: string, delta: number) {
+  async function handleLogDate(habit: HabitItem, dateStr: string, explicitVal?: number) {
     const currentVal = habit.logs?.[dateStr] || 0;
-    let nextVal: number;
+    const quantifiable = isQuantifiableHabit(habit);
 
-    if (!isQuantifiableHabit(habit)) {
-      nextVal = currentVal > 0 ? 0 : 1;
-    } else {
-      nextVal = Math.max(0, currentVal + delta);
-    }
+    const nextVal =
+      explicitVal !== undefined
+        ? Math.max(0, explicitVal)
+        : !quantifiable
+        ? currentVal > 0
+          ? 0
+          : 1
+        : currentVal + 1;
 
-    setHabits((prev) =>
-      prev.map((h) =>
-        h.id === habit.id ? { ...h, logs: { ...(h.logs || {}), [dateStr]: nextVal } } : h
-      )
-    );
+    setHabits((prev) => {
+      const next = prev.map((h) =>
+        h.id === habit.id
+          ? { ...h, logs: { ...(h.logs || {}), [dateStr]: nextVal } }
+          : h
+      );
+      setCached(`habits_${monthKey}`, next);
+      return next;
+    });
 
     try {
       await apiRequest(
@@ -379,60 +259,86 @@ export default function HabitsScreen({ token }: Props) {
         token
       );
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo registrar el hábito.");
+      Alert.alert("Error", err?.message || "No se pudo actualizar el hábito.");
       loadHabits();
     }
   }
 
+  function confirmDeleteHabit(habit: HabitItem) {
+    Alert.alert(
+      "Eliminar hábito",
+      `¿Seguro que quieres eliminar "${habit.name}"?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: () => handleDeleteHabit(habit.id),
+        },
+      ]
+    );
+  }
+
   async function handleDeleteHabit(id: number) {
-    const prev = habits;
-    setHabits((curr) => curr.filter((h) => h.id !== id));
+    const prevHabits = habits;
+    const next = habits.filter((h) => h.id !== id);
+    setHabits(next);
+    setCached(`habits_${monthKey}`, next);
+
     try {
       await apiRequest(`/habits/${id}`, { method: "DELETE" }, token);
     } catch (err: any) {
-      setHabits(prev);
-      Alert.alert("Error", err?.message || "No se pudo borrar el hábito.");
+      setHabits(prevHabits);
+      setCached(`habits_${monthKey}`, prevHabits);
+      Alert.alert("Error", err?.message || "No se pudo eliminar el hábito.");
     }
   }
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const monthDates = Array.from({ length: daysInMonth }, (_, i) =>
+    formatDate(new Date(year, month, i + 1))
+  );
 
   const getWeeklyCount = (habit: HabitItem) =>
     currentWeekDates.reduce((acc, d) => acc + ((habit.logs?.[d] || 0) > 0 ? 1 : 0), 0);
 
-  const habitsCompletedToday = habits.filter((h) => {
-    if (isWeeklyHabit(h)) {
-      return getWeeklyCount(h) >= Math.max(1, h.goal);
-    }
-    return (h.logs?.[todayStr] || 0) >= Math.max(1, h.goal);
+  const completedTodayCount = habits.filter((h) => {
+    if (isWeeklyHabit(h)) return getWeeklyCount(h) >= h.goal;
+    return (h.logs?.[todayStr] || 0) >= h.goal;
   }).length;
 
-  const totalHabitLogsMonth = habits.reduce(
-    (sum, h) => sum + Object.values(h.logs || {}).filter((v) => v > 0).length,
-    0
-  );
-
-  const bestStreak = habits.reduce(
-    (max, h) => Math.max(max, getDailyStreak(h, todayStr)),
-    0
-  );
-
-  const currentHabitOption =
-    HABIT_OPTIONS.find((item) => item.key === selectedOption) || HABIT_OPTIONS[6];
+  const freqOptions: [HabitFrequency, string][] = [
+    ["daily", "Diario"],
+    ["quantifiable", "Cantidad"],
+    ["weekly", "Semanal"],
+  ];
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={styles.container}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => loadHabits(true)}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* Cabecera + Selector de mes */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>
-            CONSTANCIA Y RACHAS
-          </Text>
+          <View style={styles.eyebrowRow}>
+            <Text style={[styles.eyebrow, { color: colors.primary }]}>
+              CONSTANCIA MENSUAL
+            </Text>
+            {syncing && (
+              <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
+                · Sincronizando
+              </Text>
+            )}
+          </View>
           <Text style={[styles.heading, { color: colors.text }]}>Hábitos</Text>
-          <Text style={[styles.helperSubtitle, { color: colors.textMuted }]}>
-            Toca un día para sumar · Mantén pulsado para restar
-          </Text>
         </View>
 
         <View
@@ -441,651 +347,351 @@ export default function HabitsScreen({ token }: Props) {
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <TouchableOpacity
-            onPress={() => changeMonth(-1)}
-            style={styles.monthArrowBtn}
-          >
+          <TouchableOpacity onPress={() => changeMonth(-1)} style={styles.monthArrowBtn}>
             <Text style={[styles.monthArrowText, { color: colors.text }]}>←</Text>
           </TouchableOpacity>
           <Text style={[styles.monthText, { color: colors.text }]}>{monthLabel}</Text>
-          <TouchableOpacity
-            onPress={() => changeMonth(1)}
-            style={styles.monthArrowBtn}
-          >
+          <TouchableOpacity onPress={() => changeMonth(1)} style={styles.monthArrowBtn}>
             <Text style={[styles.monthArrowText, { color: colors.text }]}>→</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* 3 Tarjetas de resumen */}
-      <View style={styles.statsGrid}>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Metas cumplidas
-          </Text>
-          <View style={styles.statBottom}>
-            <Text style={[styles.statValue, { color: colors.text }]}>
-              {habitsCompletedToday}
-              <Text style={[styles.statDenominator, { color: colors.textMuted }]}>
-                /{habits.length}
-              </Text>
-            </Text>
-            <View style={[styles.badgePill, { backgroundColor: colors.primarySoft }]}>
-              <Text style={[styles.badgePillText, { color: colors.primaryText }]}>
-                Hoy / Sem
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Mejor racha activa
-          </Text>
-          <View style={styles.statBottom}>
-            <Text style={[styles.statValue, { color: colors.text }]}>
-              {bestStreak}
-              <Text style={[styles.statUnit, { color: colors.textMuted }]}>
-                {" "}
-                {bestStreak === 1 ? "día" : "días"}
-              </Text>
-            </Text>
-            <View style={[styles.badgePill, { backgroundColor: colors.amberSoft }]}>
-              <Text style={[styles.badgePillText, { color: colors.amber }]}>
-                🔥 Constancia
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Registros este mes
-          </Text>
-          <View style={styles.statBottom}>
-            <Text style={[styles.statValue, { color: colors.text }]}>
-              {totalHabitLogsMonth}
-            </Text>
-            <View style={styles.legendRow}>
-              <View style={[styles.legendDot, { backgroundColor: colors.pillBg }]} />
-              <View style={[styles.legendDot, { backgroundColor: "#BFDBFE" }]} />
-              <View style={[styles.legendDot, { backgroundColor: "#60A5FA" }]} />
-              <View style={[styles.legendDot, { backgroundColor: "#2563EB" }]} />
-            </View>
-          </View>
-        </View>
-      </View>
-
-      {/* Creador de hábitos */}
+      {/* Resumen rápido + botón Nuevo hábito */}
       <View
         style={[
-          styles.creatorCard,
+          styles.summaryBar,
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
       >
-        <View style={styles.creatorTopRow}>
-          <TouchableOpacity
-            onPress={() => setPresetModalOpen(true)}
-            style={[styles.presetTriggerBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={styles.presetTriggerIcon}>{currentHabitOption.icon}</Text>
-            <Text style={styles.presetTriggerText} numberOfLines={1}>
-              {selectedOption === "personalizado"
-                ? "Nuevo hábito: Elegir tipo"
-                : currentHabitOption.label}
-            </Text>
-            <AppIcon color="#FFFFFF" name="chevron-down" size={14} />
-          </TouchableOpacity>
-
-          <View style={[styles.freqSwitch, { backgroundColor: colors.pillBg }]}>
-            <TouchableOpacity
-              onPress={() => handleFrequencySwitch("daily")}
-              style={[
-                styles.freqBtn,
-                habitFrequency === "daily" && { backgroundColor: colors.card },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.freqText,
-                  {
-                    color:
-                      habitFrequency === "daily" ? colors.text : colors.textMuted,
-                  },
-                ]}
-              >
-                Diario
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => handleFrequencySwitch("weekly")}
-              style={[
-                styles.freqBtn,
-                habitFrequency === "weekly" && { backgroundColor: colors.card },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.freqText,
-                  {
-                    color:
-                      habitFrequency === "weekly" ? colors.text : colors.textMuted,
-                  },
-                ]}
-              >
-                X / semana
-              </Text>
-            </TouchableOpacity>
-          </View>
+        <View>
+          <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
+            Cumplidos hoy
+          </Text>
+          <Text style={[styles.summaryValue, { color: colors.text }]}>
+            {completedTodayCount}/{habits.length}
+          </Text>
         </View>
 
-        <TextInput
+        <TouchableOpacity
+          onPress={() => setShowForm((prev) => !prev)}
           style={[
-            styles.input,
-            {
-              backgroundColor: colors.inputBg,
-              borderColor: colors.border,
-              color: colors.text,
-            },
+            styles.newHabitBtn,
+            { backgroundColor: showForm ? colors.pillBg : colors.primary },
           ]}
-          placeholder={
-            habitFrequency === "daily"
-              ? "Nombre del hábito (ej. Serie, Leer, Agua...)"
-              : "Nombre del hábito (ej. Gimnasio, Correr...)"
-          }
-          placeholderTextColor={colors.textMuted}
-          value={newHabitName}
-          onChangeText={(val) => {
-            setNewHabitName(val);
-            setSelectedOption("personalizado");
-          }}
-        />
-
-        {habitFrequency === "daily" ? (
-          <View style={styles.formRow}>
-            <TextInput
-              style={[
-                styles.input,
-                styles.flexInput,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="Meta (ej. 2)"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numeric"
-              value={newHabitGoal}
-              onChangeText={setNewHabitGoal}
-            />
-            <TextInput
-              style={[
-                styles.input,
-                styles.flexInput,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="Unidad (ep, min, L)"
-              placeholderTextColor={colors.textMuted}
-              value={newHabitUnit}
-              onChangeText={(val) => {
-                setNewHabitUnit(val);
-                setSelectedOption("personalizado");
-              }}
-            />
-            <TouchableOpacity
-              style={[
-                styles.createBtn,
-                { backgroundColor: colors.primary },
-                creating && styles.disabled,
-              ]}
-              onPress={handleAddHabit}
-              disabled={creating}
-            >
-              <Text style={styles.createBtnText}>
-                {creating ? "..." : "Crear"}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.formRow}>
-            <View
-              style={[
-                styles.weeklyGoalBox,
-                { backgroundColor: colors.inputBg, borderColor: colors.border },
-              ]}
-            >
-              <TextInput
-                style={[styles.weeklyNumberInput, { color: colors.text }]}
-                keyboardType="numeric"
-                maxLength={1}
-                value={newHabitGoal}
-                onChangeText={(val) => {
-                  setNewHabitGoal(val);
-                  setSelectedOption("personalizado");
-                }}
-              />
-              <Text style={[styles.weeklySuffix, { color: colors.textMuted }]}>
-                veces / semana
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.createBtn,
-                { backgroundColor: colors.primary },
-                creating && styles.disabled,
-              ]}
-              onPress={handleAddHabit}
-              disabled={creating}
-            >
-              <Text style={styles.createBtnText}>
-                {creating ? "..." : "Crear"}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
+        >
+          <Text
+            style={[
+              styles.newHabitBtnText,
+              { color: showForm ? colors.text : "#FFFFFF" },
+            ]}
+          >
+            {showForm ? "Cancelar" : "+ Nuevo hábito"}
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Lista de hábitos */}
-      {loading ? (
-        <ActivityIndicator
-          size="large"
-          color={colors.primary}
-          style={{ marginTop: 32 }}
-        />
-      ) : habits.length === 0 ? (
+      {/* Formulario desplegable para crear hábito */}
+      {showForm && (
         <View
           style={[
-            styles.emptyCard,
+            styles.formCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.formTitle, { color: colors.text }]}>
+            Crear nuevo hábito
+          </Text>
+
+          <TextInput
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.inputBg,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
+            placeholder="Ej. Leer, Entrenar, Beber agua..."
+            placeholderTextColor={colors.textMuted}
+            value={name}
+            onChangeText={setName}
+          />
+
+          <View style={styles.freqRow}>
+            {freqOptions.map(([key, label]) => {
+              const active = frequency === key;
+              return (
+                <TouchableOpacity
+                  key={key}
+                  onPress={() => {
+                    setFrequency(key);
+                    if (key === "weekly" && goalInput === "1") setGoalInput("3");
+                    if (key === "quantifiable" && goalInput === "1") setGoalInput("8");
+                  }}
+                  style={[
+                    styles.freqChip,
+                    {
+                      backgroundColor: active ? colors.primary : colors.pillBg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.freqChipText,
+                      { color: active ? "#FFFFFF" : colors.textSecondary },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {frequency === "quantifiable" && (
+            <View style={styles.goalRow}>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    flex: 1,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+                placeholder="Meta (ej. 8)"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="number-pad"
+                value={goalInput}
+                onChangeText={setGoalInput}
+              />
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    flex: 1.5,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+                placeholder="Unidad (ej. vasos, págs)"
+                placeholderTextColor={colors.textMuted}
+                value={unitInput}
+                onChangeText={setUnitInput}
+              />
+            </View>
+          )}
+
+          {frequency === "weekly" && (
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              placeholder="Días por semana (ej. 3)"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="number-pad"
+              value={goalInput}
+              onChangeText={setGoalInput}
+            />
+          )}
+
+          <TouchableOpacity
+            onPress={handleCreateHabit}
+            disabled={creating || !name.trim()}
+            style={[
+              styles.submitBtn,
+              { backgroundColor: colors.primary },
+              (creating || !name.trim()) && styles.disabled,
+            ]}
+          >
+            <Text style={styles.submitBtnText}>
+              {creating ? "Guardando..." : "Guardar hábito"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Listado de hábitos */}
+      {habits.length === 0 ? (
+        <View
+          style={[
+            styles.emptyDashedBox,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
           <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>
-            Aún no tienes hábitos creados
+            Aún no tienes hábitos
           </Text>
-          <Text style={[styles.emptyDesc, { color: colors.textMuted }]}>
-            Pulsa en "Nuevo hábito: Elegir tipo" para escoger Serie, Leer, Agua o crear el tuyo.
+          <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+            Pulsa "+ Nuevo hábito" para empezar a medir tu constancia.
           </Text>
         </View>
       ) : (
-        habits.map((habit) => {
-          const weekly = isWeeklyHabit(habit);
-          const quantifiable = isQuantifiableHabit(habit);
-          const totalMonth = Object.values(habit.logs || {}).reduce(
-            (acc, v) => acc + v,
-            0
-          );
-          const activeDays = Object.values(habit.logs || {}).filter(
-            (v) => v > 0
-          ).length;
-          const todayVal = habit.logs?.[todayStr] || 0;
-          const weeklyCount = weekly ? getWeeklyCount(habit) : 0;
-          const streak = getDailyStreak(habit, todayStr);
+        <View style={{ gap: 14 }}>
+          {habits.map((habit) => {
+            const weekly = isWeeklyHabit(habit);
+            const quantifiable = isQuantifiableHabit(habit);
+            const todayVal = habit.logs?.[todayStr] || 0;
+            const weeklyCount = weekly ? getWeeklyCount(habit) : 0;
+            const streak = getDailyStreak(habit, todayStr);
 
-          const progressPct = weekly
-            ? Math.min(100, Math.round((weeklyCount / Math.max(1, habit.goal)) * 100))
-            : Math.min(100, Math.round((todayVal / Math.max(1, habit.goal)) * 100));
+            const todayPct = weekly
+              ? Math.min(100, Math.round((weeklyCount / Math.max(1, habit.goal)) * 100))
+              : Math.min(100, Math.round((todayVal / Math.max(1, habit.goal)) * 100));
 
-          return (
-            <View
-              key={habit.id}
-              style={[
-                styles.habitCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              {/* Cabecera de la tarjeta */}
-              <View style={styles.habitTop}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <View style={styles.habitTitleRow}>
-                    <Text style={[styles.habitName, { color: colors.text }]}>
-                      {habit.name}
-                    </Text>
+            const completedDaysInMonth = monthDates.filter(
+              (d) => (habit.logs?.[d] || 0) >= (weekly ? 1 : habit.goal)
+            ).length;
 
-                    {weekly ? (
-                      <View
-                        style={[
-                          styles.badgePill,
-                          { backgroundColor: colors.primarySoft },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.badgePillText,
-                            { color: colors.primaryText },
-                          ]}
-                        >
-                          {weeklyCount} / {habit.goal} esta sem
-                        </Text>
-                      </View>
-                    ) : quantifiable ? (
-                      <View
-                        style={[
-                          styles.badgePill,
-                          { backgroundColor: colors.primarySoft },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.badgePillText,
-                            { color: colors.primaryText },
-                          ]}
-                        >
-                          Meta: {habit.goal}
-                          {habit.unit ? ` ${habit.unit}` : ""}/día
-                        </Text>
-                      </View>
-                    ) : (
-                      <View
-                        style={[
-                          styles.badgePill,
-                          { backgroundColor: colors.pillBg },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.badgePillText,
-                            { color: colors.textMuted },
-                          ]}
-                        >
-                          Diario
-                        </Text>
-                      </View>
-                    )}
-
-                    {streak > 0 && (
-                      <View
-                        style={[
-                          styles.badgePill,
-                          { backgroundColor: colors.amberSoft },
-                        ]}
-                      >
-                        <Text
-                          style={[styles.badgePillText, { color: colors.amber }]}
-                        >
-                          🔥 {streak} {streak === 1 ? "día" : "días"}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <Text style={[styles.habitSubMeta, { color: colors.textMuted }]}>
-                    {weekly
-                      ? `Objetivo semanal: ${habit.goal} ${
-                          habit.goal === 1 ? "día" : "días"
-                        } · ${activeDays} este mes`
-                      : `Acumulado mes: ${totalMonth} ${
-                          habit.unit || "días"
-                        } · ${activeDays} activos`}
-                  </Text>
-                </View>
-
-                <TouchableOpacity
-                  onPress={() => handleDeleteHabit(habit.id)}
-                  style={[styles.deleteIconBtn, { backgroundColor: colors.dangerSoft }]}
-                >
-                  <AppIcon color={colors.danger} name="x" size={14} />
-                </TouchableOpacity>
-              </View>
-
-              {/* Controles rápidos de hoy */}
-              <View style={styles.todayControlRow}>
-                {quantifiable ? (
-                  <View
-                    style={[
-                      styles.stepperBox,
-                      { backgroundColor: colors.pillBg },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      onPress={() => updateHabitValue(habit, todayStr, -1)}
-                      style={[styles.stepBtn, { backgroundColor: colors.card }]}
-                    >
-                      <Text style={[styles.stepBtnText, { color: colors.text }]}>
-                        −
-                      </Text>
-                    </TouchableOpacity>
-                    <Text style={[styles.stepValText, { color: colors.text }]}>
-                      {todayVal}
-                      {habit.unit ? ` ${habit.unit}` : ""} hoy
-                    </Text>
-                    <TouchableOpacity
-                      onPress={() => updateHabitValue(habit, todayStr, 1)}
-                      style={[
-                        styles.stepBtn,
-                        { backgroundColor: colors.primary },
-                      ]}
-                    >
-                      <Text style={[styles.stepBtnText, { color: "#FFFFFF" }]}>
-                        +
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <TouchableOpacity
-                    onPress={() => updateHabitValue(habit, todayStr, 1)}
-                    style={[
-                      styles.checkTodayBtn,
-                      {
-                        backgroundColor:
-                          todayVal > 0 ? colors.emerald : colors.primary,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.checkTodayText}>
-                      {todayVal > 0 ? "Completado hoy ✓" : "Marcar hoy"}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              {/* Barra de progreso */}
+            return (
               <View
-                style={[styles.progressTrack, { backgroundColor: colors.pillBg }]}
+                key={habit.id}
+                style={[
+                  styles.habitCard,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ]}
               >
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${progressPct}%`,
-                      backgroundColor:
-                        progressPct >= 100 ? colors.emerald : colors.primary,
-                    },
-                  ]}
-                />
-              </View>
+                {/* Cabecera de la tarjeta del hábito */}
+                <View style={styles.habitTopRow}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <View style={styles.habitTitleRow}>
+                      <Text style={[styles.habitName, { color: colors.text }]}>
+                        {habit.name}
+                      </Text>
+                      {streak > 0 && (
+                        <View
+                          style={[
+                            styles.streakPill,
+                            { backgroundColor: colors.amberSoft },
+                          ]}
+                        >
+                          <Text style={[styles.streakText, { color: colors.amber }]}>
+                            🔥 {streak}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
 
-              {/* Cuadrícula mensual en bloques semanales */}
-              <View style={styles.chunksContainer}>
-                {monthChunks.map((chunk, chunkIdx) => {
-                  const firstDay = chunk[0]?.dayNumber;
-                  const lastDay = chunk[chunk.length - 1]?.dayNumber;
-                  return (
-                    <View
-                      key={chunkIdx}
+                    <Text style={[styles.habitMeta, { color: colors.textMuted }]}>
+                      {weekly
+                        ? `${weeklyCount} / ${habit.goal} días esta semana · ${completedDaysInMonth} días en el mes`
+                        : quantifiable
+                        ? `Hoy: ${todayVal} / ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""} · ${completedDaysInMonth} días cumplidos`
+                        : `${completedDaysInMonth} / ${daysInMonth} días cumplidos este mes`}
+                    </Text>
+                  </View>
+
+                  <View style={styles.habitControls}>
+                    {quantifiable && todayVal > 0 && (
+                      <TouchableOpacity
+                        onPress={() => handleLogDate(habit, todayStr, todayVal - 1)}
+                        style={[styles.stepBtn, { backgroundColor: colors.pillBg }]}
+                      >
+                        <Text style={[styles.stepBtnText, { color: colors.text }]}>
+                          -1
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={() => handleLogDate(habit, todayStr)}
                       style={[
-                        styles.weekBlock,
+                        styles.logBtn,
                         {
-                          backgroundColor: colors.cardSubtle,
-                          borderColor: colors.borderSubtle,
+                          backgroundColor:
+                            todayPct >= 100 ? colors.emerald : colors.primary,
                         },
                       ]}
                     >
-                      <View style={styles.weekHeader}>
-                        <Text
-                          style={[styles.weekLabel, { color: colors.textMuted }]}
-                        >
-                          Sem {chunkIdx + 1}
-                        </Text>
-                        <Text
-                          style={[styles.weekLabel, { color: colors.textMuted }]}
-                        >
-                          {firstDay}–{lastDay}
-                        </Text>
-                      </View>
+                      <Text style={styles.logBtnText}>
+                        {quantifiable ? "+1" : todayVal > 0 ? "✓ Hoy" : "Marcar hoy"}
+                      </Text>
+                    </TouchableOpacity>
 
-                      <View style={styles.weekGrid}>
-                        {chunk.map(({ dateStr, dayNumber }) => {
-                          const val = habit.logs?.[dateStr] || 0;
-                          const isToday = dateStr === todayStr;
-                          const cellColors = getCellColors(
-                            val,
-                            habit.goal,
-                            weekly,
-                            darkMode
-                          );
-
-                          return (
-                            <Pressable
-                              key={dateStr}
-                              onPress={() => updateHabitValue(habit, dateStr, 1)}
-                              onLongPress={() =>
-                                updateHabitValue(habit, dateStr, -1)
-                              }
-                              style={[
-                                styles.dayCell,
-                                { backgroundColor: cellColors.bg },
-                                isToday && {
-                                  borderWidth: 2,
-                                  borderColor: colors.primary,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.dayNumText,
-                                  { color: cellColors.text },
-                                ]}
-                              >
-                                {dayNumber}
-                              </Text>
-                              {val > 0 && quantifiable && (
-                                <Text
-                                  style={[
-                                    styles.dayValText,
-                                    { color: cellColors.text },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  {val}
-                                  {habit.unit}
-                                </Text>
-                              )}
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          );
-        })
-      )}
-
-      {/* Modal selector de plantillas de hábito */}
-      <Modal
-        visible={presetModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPresetModalOpen(false)}
-      >
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => setPresetModalOpen(false)}
-        >
-          <Pressable
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-            onPress={() => {}}
-          >
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
-                Elige hábito y cómo medirlo
-              </Text>
-              <TouchableOpacity onPress={() => setPresetModalOpen(false)}>
-                <AppIcon color={colors.textMuted} name="x" size={18}/>
-              </TouchableOpacity>
-            </View>
-
-            {HABIT_OPTIONS.map((opt) => {
-              const active = selectedOption === opt.key;
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  onPress={() => applyHabitOption(opt.key)}
-                  style={[
-                    styles.presetRow,
-                    {
-                      backgroundColor: active
-                        ? colors.primarySoft
-                        : colors.cardSubtle,
-                    },
-                  ]}
-                >
-                  <Text style={styles.presetRowIcon}>{opt.icon}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[
-                        styles.presetRowLabel,
-                        { color: active ? colors.primaryText : colors.text },
-                      ]}
+                    <TouchableOpacity
+                      onPress={() => confirmDeleteHabit(habit)}
+                      style={styles.deleteIconBtn}
                     >
-                      {opt.label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.presetRowDesc,
-                        { color: colors.textMuted },
-                      ]}
-                    >
-                      {opt.description}
-                    </Text>
+                      <AppIcon name="x" size={14} color={colors.textMuted} />
+                    </TouchableOpacity>
                   </View>
+                </View>
+
+                {/* Barra de progreso de hoy / semana */}
+                <View style={[styles.progressTrack, { backgroundColor: colors.pillBg }]}>
                   <View
                     style={[
-                      styles.presetBadge,
-                      { backgroundColor: colors.pillBg },
+                      styles.progressFill,
+                      {
+                        width: `${todayPct}%`,
+                        backgroundColor:
+                          todayPct >= 100 ? colors.emerald : colors.primary,
+                      },
                     ]}
-                  >
-                    <Text
-                      style={[
-                        styles.presetBadgeText,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {opt.badge}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </Pressable>
-        </Pressable>
-      </Modal>
+                  />
+                </View>
+
+                {/* Cuadrícula de días del mes (pulsables para alternar cualquier día) */}
+                <View style={styles.monthDotsGrid}>
+                  {monthDates.map((dateStr, idx) => {
+                    const val = habit.logs?.[dateStr] || 0;
+                    const isDone = weekly ? val > 0 : val >= habit.goal;
+                    const isPartial = !isDone && val > 0;
+                    const isToday = dateStr === todayStr;
+
+                    return (
+                      <TouchableOpacity
+                        key={dateStr}
+                        onPress={() =>
+                          handleLogDate(habit, dateStr, isDone ? 0 : habit.goal)
+                        }
+                        style={[
+                          styles.dayChip,
+                          {
+                            backgroundColor: isDone
+                              ? colors.emerald
+                              : isPartial
+                              ? colors.primarySoft
+                              : colors.cardSubtle,
+                            borderColor: isToday
+                              ? colors.primary
+                              : isDone
+                              ? colors.emerald
+                              : colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.dayChipText,
+                            {
+                              color: isDone
+                                ? "#FFFFFF"
+                                : isToday
+                                ? colors.primary
+                                : colors.textMuted,
+                            },
+                          ]}
+                        >
+                          {idx + 1}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
     </ScrollView>
   );
 }
@@ -1095,6 +701,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 32,
+    gap: 16,
   },
   headerRow: {
     flexDirection: "row",
@@ -1102,21 +709,25 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     justifyContent: "space-between",
     gap: 12,
-    marginBottom: 16,
+  },
+  eyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   eyebrow: {
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
   },
+  syncingTag: {
+    fontSize: 10,
+    fontWeight: "500",
+  },
   heading: {
     fontSize: 26,
     fontWeight: "700",
     letterSpacing: -0.5,
-    marginTop: 2,
-  },
-  helperSubtitle: {
-    fontSize: 12,
     marginTop: 2,
   },
   monthSwitcher: {
@@ -1141,143 +752,75 @@ const styles = StyleSheet.create({
     textTransform: "capitalize",
     paddingHorizontal: 6,
   },
-  statsGrid: {
-    gap: 10,
-    marginBottom: 16,
-  },
-  statCard: {
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 16,
-  },
-  statLabel: {
-    fontSize: 12,
-    fontWeight: "500",
-  },
-  statBottom: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    marginTop: 6,
-  },
-  statValue: {
-    fontSize: 26,
-    fontWeight: "700",
-    letterSpacing: -0.5,
-  },
-  statDenominator: {
-    fontSize: 15,
-    fontWeight: "500",
-  },
-  statUnit: {
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  badgePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  badgePillText: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  legendRow: {
+  summaryBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "space-between",
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
   },
-  legendDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 3,
+  summaryLabel: {
+    fontSize: 11,
+    fontWeight: "500",
   },
-  creatorCard: {
+  summaryValue: {
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+    marginTop: 2,
+  },
+  newHabitBtn: {
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 15,
+  },
+  newHabitBtnText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  formCard: {
     borderRadius: 26,
     borderWidth: 1,
     padding: 16,
-    marginBottom: 16,
     gap: 10,
   },
-  creatorTopRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  presetTriggerBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 14,
-    maxWidth: "60%",
-  },
-  presetTriggerIcon: {
-    fontSize: 14,
-  },
-  presetTriggerText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "600",
-    flexShrink: 1,
-  },
-  freqSwitch: {
-    flexDirection: "row",
-    padding: 3,
-    borderRadius: 14,
-  },
-  freqBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 11,
-  },
-  freqText: {
-    fontSize: 11,
-    fontWeight: "600",
+  formTitle: {
+    fontSize: 15,
+    fontWeight: "700",
   },
   input: {
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 15,
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 14,
   },
-  formRow: {
+  freqRow: {
     flexDirection: "row",
-    alignItems: "center",
     gap: 8,
   },
-  flexInput: {
+  freqChip: {
     flex: 1,
-  },
-  weeklyGoalBox: {
-    flex: 1,
-    flexDirection: "row",
+    paddingVertical: 9,
+    borderRadius: 13,
     alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 14,
   },
-  weeklyNumberInput: {
-    fontSize: 15,
-    fontWeight: "700",
-    paddingVertical: 11,
-    minWidth: 32,
-  },
-  weeklySuffix: {
+  freqChipText: {
     fontSize: 12,
-    fontWeight: "500",
+    fontWeight: "600",
   },
-  createBtn: {
-    paddingHorizontal: 18,
+  goalRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  submitBtn: {
     paddingVertical: 12,
-    borderRadius: 16,
+    borderRadius: 15,
+    alignItems: "center",
   },
-  createBtnText: {
+  submitBtnText: {
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "600",
@@ -1285,18 +828,19 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.6,
   },
-  emptyCard: {
-    borderRadius: 26,
+  emptyDashedBox: {
+    borderRadius: 24,
     borderWidth: 1,
     borderStyle: "dashed",
-    padding: 28,
+    paddingVertical: 32,
+    paddingHorizontal: 16,
     alignItems: "center",
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: "600",
   },
-  emptyDesc: {
+  emptySub: {
     fontSize: 12,
     textAlign: "center",
     marginTop: 4,
@@ -1305,168 +849,90 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     borderWidth: 1,
     padding: 16,
-    marginBottom: 14,
+    gap: 12,
   },
-  habitTop: {
+  habitTopRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
   },
   habitTitleRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     gap: 6,
   },
   habitName: {
     fontSize: 16,
     fontWeight: "700",
-    letterSpacing: -0.2,
+    flexShrink: 1,
   },
-  habitSubMeta: {
-    fontSize: 12,
-    marginTop: 4,
+  streakPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
   },
-  deleteIconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  todayControlRow: {
-    marginTop: 12,
-    marginBottom: 12,
-    flexDirection: "row",
-  },
-  stepperBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 4,
-    borderRadius: 14,
-    gap: 10,
-  },
-  stepBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stepBtnText: {
-    fontSize: 16,
+  streakText: {
+    fontSize: 11,
     fontWeight: "700",
   },
-  stepValText: {
-    fontSize: 13,
-    fontWeight: "600",
+  habitMeta: {
+    fontSize: 11,
+    marginTop: 3,
   },
-  checkTodayBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 14,
+  habitControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
-  checkTodayText: {
+  stepBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 11,
+  },
+  stepBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  logBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+  },
+  logBtnText: {
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "600",
   },
+  deleteIconBtn: {
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   progressTrack: {
-    height: 8,
+    height: 7,
     borderRadius: 999,
     overflow: "hidden",
-    marginBottom: 14,
   },
   progressFill: {
     height: "100%",
     borderRadius: 999,
   },
-  chunksContainer: {
-    gap: 10,
+  monthDotsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
   },
-  weekBlock: {
-    borderRadius: 18,
+  dayChip: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
     borderWidth: 1,
-    padding: 10,
-  },
-  weekHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 8,
-    paddingHorizontal: 2,
-  },
-  weekLabel: {
-    fontSize: 10,
-    fontWeight: "600",
-  },
-  weekGrid: {
-    flexDirection: "row",
-    gap: 6,
-  },
-  dayCell: {
-    flex: 1,
-    height: 40,
-    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 2,
   },
-  dayNumText: {
+  dayChipText: {
     fontSize: 11,
-    fontWeight: "700",
-  },
-  dayValText: {
-    fontSize: 9,
-    fontWeight: "700",
-    marginTop: 1,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-  },
-  modalSheet: {
-    borderRadius: 26,
-    borderWidth: 1,
-    padding: 18,
-    gap: 8,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 6,
-  },
-  modalTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  presetRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 11,
-    borderRadius: 16,
-  },
-  presetRowIcon: {
-    fontSize: 18,
-  },
-  presetRowLabel: {
-    fontSize: 13,
     fontWeight: "600",
-  },
-  presetRowDesc: {
-    fontSize: 11,
-    marginTop: 1,
-  },
-  presetBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  presetBadgeText: {
-    fontSize: 10,
-    fontWeight: "700",
   },
 });

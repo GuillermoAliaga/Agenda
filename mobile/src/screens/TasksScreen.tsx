@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { apiRequest } from "../api/client";
+import { getCached, getCachedSync, setCached } from "../cache/store";
 import { useTheme } from "../theme";
 import AppIcon from "../components/AppIcon";
 
@@ -40,6 +40,16 @@ function normalizeDateStr(raw: unknown, fallback: string): string {
   return match ? match[1] : fallback;
 }
 
+function normalizeTaskList(raw: unknown, fallbackDate: string): TaskItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item: any) => ({
+    id: Number(item.id),
+    title: String(item.title ?? "").trim(),
+    due_date: normalizeDateStr(item.due_date, fallbackDate),
+    completed: Boolean(item.completed),
+  }));
+}
+
 export default function TasksScreen({ token }: Props) {
   const { colors } = useTheme();
   const todayStr = formatDate(new Date());
@@ -49,15 +59,6 @@ export default function TasksScreen({ token }: Props) {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
 
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [newTask, setNewTask] = useState("");
-  const [dueDate, setDueDate] = useState(todayStr);
-  const [taskFilter, setTaskFilter] = useState<TaskFilter>("todas");
-  const [taskSearch, setTaskSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [addingTask, setAddingTask] = useState(false);
-
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
   const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
@@ -66,30 +67,46 @@ export default function TasksScreen({ token }: Props) {
     year: "numeric",
   });
 
+  const [tasks, setTasks] = useState<TaskItem[]>(() =>
+    normalizeTaskList(getCachedSync(`tasks_${monthKey}`), todayStr)
+  );
+  const [newTask, setNewTask] = useState("");
+  const [dueDate, setDueDate] = useState(todayStr);
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>("todas");
+  const [taskSearch, setTaskSearch] = useState("");
+  const [syncing, setSyncing] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [addingTask, setAddingTask] = useState(false);
+
   const loadTasks = useCallback(
     async (isRefresh = false) => {
       if (isRefresh) setRefreshing(true);
-      else setLoading(true);
+      else setSyncing(true);
 
+      // 1. Pintar caché local de inmediato (memoria o disco)
+      const cached = await getCached<unknown>(`tasks_${monthKey}`);
+      if (Array.isArray(cached)) {
+        setTasks(normalizeTaskList(cached, todayStr));
+      } else if (!isRefresh) {
+        setTasks([]);
+      }
+
+      // 2. Sincronizar con el servidor en segundo plano
       try {
         const data = await apiRequest(
           `/tasks?month=${encodeURIComponent(monthKey)}`,
           { method: "GET" },
           token
         );
-        const rawList = Array.isArray(data) ? data : [];
-        setTasks(
-          rawList.map((item: any) => ({
-            id: Number(item.id),
-            title: String(item.title ?? "").trim(),
-            due_date: normalizeDateStr(item.due_date, todayStr),
-            completed: Boolean(item.completed),
-          }))
-        );
+        const normalized = normalizeTaskList(data, todayStr);
+        setTasks(normalized);
+        setCached(`tasks_${monthKey}`, normalized);
       } catch (err: any) {
-        Alert.alert("Error", err?.message || "No se pudieron cargar las tareas.");
+        if (isRefresh) {
+          Alert.alert("Error", err?.message || "No se pudieron cargar las tareas.");
+        }
       } finally {
-        setLoading(false);
+        setSyncing(false);
         setRefreshing(false);
       }
     },
@@ -102,8 +119,10 @@ export default function TasksScreen({ token }: Props) {
 
   const changeMonth = (delta: number) => {
     const next = new Date(year, month + delta, 1);
-    setCurrentMonth(next);
     const nextMonthKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
+    const cachedNext = getCachedSync(`tasks_${nextMonthKey}`);
+    setTasks(Array.isArray(cachedNext) ? normalizeTaskList(cachedNext, todayStr) : []);
+    setCurrentMonth(next);
     setDueDate(nextMonthKey === todayStr.slice(0, 7) ? todayStr : `${nextMonthKey}-01`);
   };
 
@@ -142,12 +161,26 @@ export default function TasksScreen({ token }: Props) {
 
       const dueMonthKey = normalized.due_date.slice(0, 7);
       if (dueMonthKey !== monthKey) {
+        const existingTargetMonth = normalizeTaskList(
+          await getCached<unknown>(`tasks_${dueMonthKey}`),
+          todayStr
+        );
+        const updatedTargetMonth = existingTargetMonth.some((t) => t.id === normalized.id)
+          ? existingTargetMonth
+          : [...existingTargetMonth, normalized];
+        await setCached(`tasks_${dueMonthKey}`, updatedTargetMonth);
+
         const [dy, dm] = normalized.due_date.split("-").map(Number);
+        setTasks(updatedTargetMonth);
         setCurrentMonth(new Date(dy, dm - 1, 1));
       } else {
-        setTasks((prev) =>
-          prev.some((t) => t.id === normalized.id) ? prev : [...prev, normalized]
-        );
+        setTasks((prev) => {
+          const next = prev.some((t) => t.id === normalized.id)
+            ? prev
+            : [...prev, normalized];
+          setCached(`tasks_${monthKey}`, next);
+          return next;
+        });
       }
     } catch (err: any) {
       Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
@@ -160,33 +193,46 @@ export default function TasksScreen({ token }: Props) {
     const target = tasks.find((t) => t.id === id);
     if (!target) return;
 
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
-    );
+    setTasks((prev) => {
+      const next = prev.map((t) =>
+        t.id === id ? { ...t, completed: !t.completed } : t
+      );
+      setCached(`tasks_${monthKey}`, next);
+      return next;
+    });
 
     try {
       const updated = await apiRequest(`/tasks/${id}/toggle`, { method: "PATCH" }, token);
-      setTasks((prev) =>
-        prev.map((t) =>
+      setTasks((prev) => {
+        const next = prev.map((t) =>
           t.id === id ? { ...t, completed: Boolean(updated.completed) } : t
-        )
-      );
+        );
+        setCached(`tasks_${monthKey}`, next);
+        return next;
+      });
     } catch (err: any) {
-      setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, completed: target.completed } : t))
-      );
+      setTasks((prev) => {
+        const reverted = prev.map((t) =>
+          t.id === id ? { ...t, completed: target.completed } : t
+        );
+        setCached(`tasks_${monthKey}`, reverted);
+        return reverted;
+      });
       Alert.alert("Error", err?.message || "No se pudo actualizar la tarea.");
     }
   }
 
   async function handleDeleteTask(id: number) {
     const prevTasks = tasks;
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+    const next = tasks.filter((t) => t.id !== id);
+    setTasks(next);
+    setCached(`tasks_${monthKey}`, next);
 
     try {
       await apiRequest(`/tasks/${id}`, { method: "DELETE" }, token);
     } catch (err: any) {
       setTasks(prevTasks);
+      setCached(`tasks_${monthKey}`, prevTasks);
       Alert.alert("Error", err?.message || "No se pudo eliminar la tarea.");
     }
   }
@@ -231,9 +277,16 @@ export default function TasksScreen({ token }: Props) {
       {/* Cabecera + Selector de mes */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>
-            ORGANIZACIÓN MENSUAL
-          </Text>
+          <View style={styles.eyebrowRow}>
+            <Text style={[styles.eyebrow, { color: colors.primary }]}>
+              ORGANIZACIÓN MENSUAL
+            </Text>
+            {syncing && (
+              <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
+                · Sincronizando
+              </Text>
+            )}
+          </View>
           <Text style={[styles.heading, { color: colors.text }]}>Tareas</Text>
         </View>
 
@@ -432,13 +485,7 @@ export default function TasksScreen({ token }: Props) {
         </View>
 
         {/* Listado de tareas */}
-        {loading ? (
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-            style={{ marginVertical: 28 }}
-          />
-        ) : filteredTasks.length === 0 ? (
+        {filteredTasks.length === 0 ? (
           <View
             style={[
               styles.emptyDashedBox,
@@ -567,10 +614,19 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
+  eyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   eyebrow: {
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
+  },
+  syncingTag: {
+    fontSize: 10,
+    fontWeight: "500",
   },
   heading: {
     fontSize: 26,

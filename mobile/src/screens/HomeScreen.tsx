@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -133,6 +137,11 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
   });
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
+  // Estado del mini pop-up al tocar un día del calendario
+  const [dayModalVisible, setDayModalVisible] = useState(false);
+  const [modalTaskTitle, setModalTaskTitle] = useState("");
+  const [addingModalTask, setAddingModalTask] = useState(false);
+
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
   const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
@@ -165,7 +174,6 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
       if (isRefresh) setRefreshing(true);
       else setSyncing(true);
 
-      // 1. Pintar caché local inmediatamente si existe
       const [cachedTasks, cachedHabits, cachedNotes] = await Promise.all([
         getCached<any>(`tasks_${monthKey}`),
         getCached<any>(`habits_${monthKey}`),
@@ -182,7 +190,6 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
         setQuickNote(cachedNotes.quickNote);
       }
 
-      // 2. Actualizar en segundo plano desde el servidor
       try {
         const [tasksData, habitsData, notesData] = await Promise.all([
           apiRequest(`/tasks?month=${encodeURIComponent(monthKey)}`, { method: "GET" }, token),
@@ -239,38 +246,67 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
     }
   };
 
-  async function handleAddTask() {
-    const title = newTask.trim();
-    if (!title || addingTask) return;
+  const handleOpenDayPopup = (dateStr: string) => {
+    setSelectedDate(dateStr);
+    setModalTaskTitle("");
+    setDayModalVisible(true);
+  };
 
+  async function createTaskForDate(rawTitle: string, targetDate: string): Promise<boolean> {
+    const title = rawTitle.trim();
+    if (!title) return false;
+
+    const created = await apiRequest(
+      "/tasks",
+      {
+        method: "POST",
+        body: JSON.stringify({ title, due_date: targetDate }),
+      },
+      token
+    );
+
+    setTasks((prev) => {
+      const next = [
+        ...prev,
+        {
+          id: Number(created.id),
+          title: String(created.title ?? title),
+          due_date: normalizeDateStr(created.due_date, targetDate),
+          completed: Boolean(created.completed),
+        },
+      ];
+      setCached(`tasks_${monthKey}`, next);
+      return next;
+    });
+    return true;
+  }
+
+  async function handleAddTask() {
+    if (!newTask.trim() || addingTask) return;
     setAddingTask(true);
     try {
-      const created = await apiRequest(
-        "/tasks",
-        {
-          method: "POST",
-          body: JSON.stringify({ title, due_date: selectedDate }),
-        },
-        token
-      );
-      setTasks((prev) => {
-        const next = [
-          ...prev,
-          {
-            id: Number(created.id),
-            title: String(created.title ?? title),
-            due_date: normalizeDateStr(created.due_date, selectedDate),
-            completed: Boolean(created.completed),
-          },
-        ];
-        setCached(`tasks_${monthKey}`, next);
-        return next;
-      });
-      setNewTask("");
+      const ok = await createTaskForDate(newTask, selectedDate);
+      if (ok) setNewTask("");
     } catch (err: any) {
       Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
     } finally {
       setAddingTask(false);
+    }
+  }
+
+  async function handleAddModalTask() {
+    if (!modalTaskTitle.trim() || addingModalTask) return;
+    setAddingModalTask(true);
+    try {
+      const ok = await createTaskForDate(modalTaskTitle, selectedDate);
+      if (ok) {
+        setModalTaskTitle("");
+        setDayModalVisible(false);
+      }
+    } catch (err: any) {
+      Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
+    } finally {
+      setAddingModalTask(false);
     }
   }
 
@@ -405,562 +441,694 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
     currentWeekDates.reduce((acc, d) => acc + ((habit.logs?.[d] || 0) > 0 ? 1 : 0), 0);
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      contentContainerStyle={styles.container}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => loadDashboard(true)}
-          tintColor={colors.primary}
-        />
-      }
-    >
-      {/* Cabecera de saludo */}
-      <View style={styles.headerBlock}>
-        <View style={{ flex: 1 }}>
-          <View style={styles.eyebrowRow}>
-            <Text style={[styles.dateEyebrow, { color: colors.primary }]}>
-              {formatReadableDate(selectedDate).toUpperCase()}
-            </Text>
-            {syncing && (
-              <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
-                · Sincronizando
-              </Text>
-            )}
-          </View>
-          <Text style={[styles.greetingTitle, { color: colors.text }]}>
-            {getGreeting()}
-            {username ? `, ${username}` : ""}
-          </Text>
-        </View>
-
-        <View style={styles.topActions}>
-          {selectedDate !== todayStr && (
-            <TouchableOpacity
-              onPress={() => {
-                const now = new Date();
-                setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
-                setSelectedDate(todayStr);
-              }}
-              style={[styles.pillBtn, { backgroundColor: colors.primarySoft }]}
-            >
-              <Text style={[styles.pillBtnText, { color: colors.primaryText }]}>
-                Hoy
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            onPress={() => onNavigate("habits")}
-            style={[
-              styles.pillBtn,
-              { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.pillBtnText, { color: colors.text }]}>
-              + Hábito
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Tarjeta 1: Progreso del día */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.cardTitle, { color: colors.text }]}>
-              Progreso del día
-            </Text>
-            <Text style={[styles.cardSub, { color: colors.textMuted }]}>
-              Tareas completadas
-            </Text>
-          </View>
-          <View style={[styles.countBadge, { backgroundColor: colors.pillBg }]}>
-            <Text style={[styles.countBadgeText, { color: colors.textSecondary }]}>
-              {completedDayTasks}/{selectedDayTasks.length}
-            </Text>
-          </View>
-        </View>
-
-        {/* Anillo de progreso circular */}
-        <View style={styles.ringWrapper}>
-          <View style={[styles.ringBase, { backgroundColor: colors.pillBg }]}>
-            <View style={styles.ringRightMask}>
-              <View
-                style={[
-                  styles.ringRotatorRight,
-                  { transform: [{ rotate: `${rightDeg}deg` }] },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.ringFillLeftHalf,
-                    { backgroundColor: colors.primary },
-                  ]}
-                />
-              </View>
-            </View>
-
-            <View style={styles.ringLeftMask}>
-              <View
-                style={[
-                  styles.ringRotatorLeft,
-                  { transform: [{ rotate: `${leftDeg}deg` }] },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.ringFillRightHalf,
-                    { backgroundColor: colors.primary },
-                  ]}
-                />
-              </View>
-            </View>
-
-            <View
-              pointerEvents="none"
-              style={[styles.ringOuterClip, { borderColor: colors.card }]}
-            />
-
-            <View style={[styles.ringInner, { backgroundColor: colors.card }]}>
-              <Text style={[styles.ringPercent, { color: colors.text }]}>
-                {clampedPercent}%
-              </Text>
-              <Text style={[styles.ringCaption, { color: colors.textMuted }]}>
-                {selectedDayTasks.length === 0 ? "Libre" : "completado"}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <Text style={[styles.progressFooterText, { color: colors.textMuted }]}>
-          {selectedDayTasks.length === 0
-            ? "Añade tu primera tarea del día abajo"
-            : clampedPercent === 100
-            ? "¡Objetivo del día completado!"
-            : `Te ${
-                selectedDayTasks.length - completedDayTasks === 1 ? "queda" : "quedan"
-              } ${selectedDayTasks.length - completedDayTasks} por cerrar`}
-        </Text>
-      </View>
-
-      {/* Tarjeta 2: Calendario mensual */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.calHeader}>
-          <Text style={[styles.calMonthTitle, { color: colors.text }]}>
-            {monthLabel}
-          </Text>
-          <View style={styles.calArrows}>
-            <TouchableOpacity
-              onPress={() => changeMonth(-1)}
-              style={[styles.calArrowBtn, { backgroundColor: colors.pillBg }]}
-            >
-              <Text style={[styles.calArrowText, { color: colors.text }]}>←</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => changeMonth(1)}
-              style={[styles.calArrowBtn, { backgroundColor: colors.pillBg }]}
-            >
-              <Text style={[styles.calArrowText, { color: colors.text }]}>→</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={styles.weekDaysRow}>
-          {["L", "M", "X", "J", "V", "S", "D"].map((d) => (
-            <Text key={d} style={[styles.weekDayLabel, { color: colors.textMuted }]}>
-              {d}
-            </Text>
-          ))}
-        </View>
-
-        <View style={{ gap: 6 }}>
-          {calendarWeeks.map((week, wIdx) => (
-            <View key={wIdx} style={styles.calWeekRow}>
-              {week.map((dateStr, dIdx) => {
-                if (!dateStr) {
-                  return <View key={`empty-${wIdx}-${dIdx}`} style={styles.calDayCell} />;
-                }
-
-                const dayTasks = tasks.filter((t) => t.due_date === dateStr);
-                const hasTasks = dayTasks.length > 0;
-                const allDone = hasTasks && dayTasks.every((t) => t.completed);
-                const isSelected = dateStr === selectedDate;
-                const isToday = dateStr === todayStr;
-
-                return (
-                  <TouchableOpacity
-                    key={dateStr}
-                    onPress={() => setSelectedDate(dateStr)}
-                    style={[
-                      styles.calDayCell,
-                      isSelected && { backgroundColor: colors.primary },
-                      !isSelected &&
-                        isToday && {
-                          backgroundColor: colors.primarySoft,
-                          borderWidth: 1,
-                          borderColor: colors.primary,
-                        },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.calDayNum,
-                        {
-                          color: isSelected
-                            ? "#FFFFFF"
-                            : isToday
-                            ? colors.primaryText
-                            : colors.text,
-                        },
-                      ]}
-                    >
-                      {Number(dateStr.split("-")[2])}
-                    </Text>
-
-                    {hasTasks && (
-                      <View
-                        style={[
-                          styles.calDot,
-                          {
-                            backgroundColor: isSelected
-                              ? "#FFFFFF"
-                              : allDone
-                              ? colors.emerald
-                              : colors.primary,
-                          },
-                        ]}
-                      />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-
-        <View style={[styles.calLegend, { borderTopColor: colors.borderSubtle }]}>
-          <View style={styles.legendItem}>
-            <View style={[styles.calDot, { backgroundColor: colors.primary }]} />
-            <Text style={[styles.legendText, { color: colors.textMuted }]}>
-              Con tareas
-            </Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.calDot, { backgroundColor: colors.emerald }]} />
-            <Text style={[styles.legendText, { color: colors.textMuted }]}>
-              Completadas
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Tarjeta 3: Agenda del día */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.sectionHeading, { color: colors.text }]}>
-              Agenda del día
-            </Text>
-            <Text style={[styles.cardSub, { color: colors.textMuted }]}>
-              {selectedDate}
-            </Text>
-          </View>
-          <TouchableOpacity onPress={() => onNavigate("tasks")}>
-            <Text style={[styles.linkText, { color: colors.primary }]}>
-              Ver todas →
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.inlineForm}>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                flex: 1,
-                backgroundColor: colors.inputBg,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
-            placeholder="¿Qué quieres lograr hoy?"
-            placeholderTextColor={colors.textMuted}
-            value={newTask}
-            onChangeText={setNewTask}
-            onSubmitEditing={handleAddTask}
+    <>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.bg }}
+        contentContainerStyle={styles.container}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadDashboard(true)}
+            tintColor={colors.primary}
           />
-          <TouchableOpacity
-            onPress={handleAddTask}
-            disabled={addingTask}
-            style={[
-              styles.primaryBtn,
-              { backgroundColor: colors.primary },
-              addingTask && styles.disabled,
-            ]}
-          >
-            <Text style={styles.primaryBtnText}>
-              {addingTask ? "..." : "Añadir"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {selectedDayTasks.length === 0 ? (
-          <View
-            style={[
-              styles.emptyDashedBox,
-              { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>
-              Día despejado
-            </Text>
-            <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-              No tienes tareas programadas para esta fecha.
+        }
+      >
+        {/* Cabecera de saludo */}
+        <View style={styles.headerBlock}>
+          <View style={{ flex: 1 }}>
+            <View style={styles.eyebrowRow}>
+              <Text style={[styles.dateEyebrow, { color: colors.primary }]}>
+                {formatReadableDate(selectedDate).toUpperCase()}
+              </Text>
+              {syncing && (
+                <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
+                  · Sincronizando
+                </Text>
+              )}
+            </View>
+            <Text style={[styles.greetingTitle, { color: colors.text }]}>
+              {getGreeting()}
+              {username ? `, ${username}` : ""}
             </Text>
           </View>
-        ) : (
-          <View style={{ gap: 8 }}>
-            {selectedDayTasks.map((task) => (
-              <View
-                key={task.id}
-                style={[
-                  styles.taskItemRow,
-                  {
-                    backgroundColor: colors.cardSubtle,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
+
+          <View style={styles.topActions}>
+            {selectedDate !== todayStr && (
+              <TouchableOpacity
+                onPress={() => {
+                  const now = new Date();
+                  setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+                  setSelectedDate(todayStr);
+                }}
+                style={[styles.pillBtn, { backgroundColor: colors.primarySoft }]}
               >
-                <TouchableOpacity
-                  onPress={() => handleToggleTask(task.id)}
-                  style={styles.taskToggleArea}
+                <Text style={[styles.pillBtnText, { color: colors.primaryText }]}>
+                  Hoy
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              onPress={() => onNavigate("habits")}
+              style={[
+                styles.pillBtn,
+                { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.pillBtnText, { color: colors.text }]}>
+                + Hábito
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Tarjeta 1: Progreso del día */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.cardHeader}>
+            <View>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                Progreso del día
+              </Text>
+              <Text style={[styles.cardSub, { color: colors.textMuted }]}>
+                Tareas completadas
+              </Text>
+            </View>
+            <View style={[styles.countBadge, { backgroundColor: colors.pillBg }]}>
+              <Text style={[styles.countBadgeText, { color: colors.textSecondary }]}>
+                {completedDayTasks}/{selectedDayTasks.length}
+              </Text>
+            </View>
+          </View>
+
+          {/* Anillo de progreso circular */}
+          <View style={styles.ringWrapper}>
+            <View style={[styles.ringBase, { backgroundColor: colors.pillBg }]}>
+              <View style={styles.ringRightMask}>
+                <View
+                  style={[
+                    styles.ringRotatorRight,
+                    { transform: [{ rotate: `${rightDeg}deg` }] },
+                  ]}
                 >
                   <View
                     style={[
-                      styles.checkboxCircle,
-                      task.completed
-                        ? { backgroundColor: colors.primary, borderColor: colors.primary }
-                        : { backgroundColor: colors.card, borderColor: colors.border },
+                      styles.ringFillLeftHalf,
+                      { backgroundColor: colors.primary },
                     ]}
-                  >
-                    {task.completed && <Text style={styles.checkMark}>✓</Text>}
-                  </View>
-                  <Text
-                    style={[
-                      styles.taskTitleText,
-                      { color: task.completed ? colors.textMuted : colors.text },
-                      task.completed && styles.lineThrough,
-                    ]}
-                  >
-                    {task.title}
-                  </Text>
-                </TouchableOpacity>
+                  />
+                </View>
+              </View>
 
-                <TouchableOpacity
-                  onPress={() => handleDeleteTask(task.id)}
-                  style={styles.smallDeleteBtn}
+              <View style={styles.ringLeftMask}>
+                <View
+                  style={[
+                    styles.ringRotatorLeft,
+                    { transform: [{ rotate: `${leftDeg}deg` }] },
+                  ]}
                 >
-                  <AppIcon name="x" size={14} color={colors.textMuted} />
-                </TouchableOpacity>
+                  <View
+                    style={[
+                      styles.ringFillRightHalf,
+                      { backgroundColor: colors.primary },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              <View
+                pointerEvents="none"
+                style={[styles.ringOuterClip, { borderColor: colors.card }]}
+              />
+
+              <View style={[styles.ringInner, { backgroundColor: colors.card }]}>
+                <Text style={[styles.ringPercent, { color: colors.text }]}>
+                  {clampedPercent}%
+                </Text>
+                <Text style={[styles.ringCaption, { color: colors.textMuted }]}>
+                  {selectedDayTasks.length === 0 ? "Libre" : "completado"}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <Text style={[styles.progressFooterText, { color: colors.textMuted }]}>
+            {selectedDayTasks.length === 0
+              ? "Añade tu primera tarea del día abajo"
+              : clampedPercent === 100
+              ? "¡Objetivo del día completado!"
+              : `Te ${
+                  selectedDayTasks.length - completedDayTasks === 1 ? "queda" : "quedan"
+                } ${selectedDayTasks.length - completedDayTasks} por cerrar`}
+          </Text>
+        </View>
+
+        {/* Tarjeta 2: Calendario mensual */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.calHeader}>
+            <Text style={[styles.calMonthTitle, { color: colors.text }]}>
+              {monthLabel}
+            </Text>
+            <View style={styles.calArrows}>
+              <TouchableOpacity
+                onPress={() => changeMonth(-1)}
+                style={[styles.calArrowBtn, { backgroundColor: colors.pillBg }]}
+              >
+                <Text style={[styles.calArrowText, { color: colors.text }]}>←</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => changeMonth(1)}
+                style={[styles.calArrowBtn, { backgroundColor: colors.pillBg }]}
+              >
+                <Text style={[styles.calArrowText, { color: colors.text }]}>→</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={styles.weekDaysRow}>
+            {["L", "M", "X", "J", "V", "S", "D"].map((d) => (
+              <Text key={d} style={[styles.weekDayLabel, { color: colors.textMuted }]}>
+                {d}
+              </Text>
+            ))}
+          </View>
+
+          <View style={{ gap: 6 }}>
+            {calendarWeeks.map((week, wIdx) => (
+              <View key={wIdx} style={styles.calWeekRow}>
+                {week.map((dateStr, dIdx) => {
+                  if (!dateStr) {
+                    return <View key={`empty-${wIdx}-${dIdx}`} style={styles.calDayCell} />;
+                  }
+
+                  const dayTasks = tasks.filter((t) => t.due_date === dateStr);
+                  const hasTasks = dayTasks.length > 0;
+                  const allDone = hasTasks && dayTasks.every((t) => t.completed);
+                  const isSelected = dateStr === selectedDate;
+                  const isToday = dateStr === todayStr;
+
+                  return (
+                    <TouchableOpacity
+                      key={dateStr}
+                      onPress={() => handleOpenDayPopup(dateStr)}
+                      style={[
+                        styles.calDayCell,
+                        isSelected && { backgroundColor: colors.primary },
+                        !isSelected &&
+                          isToday && {
+                            backgroundColor: colors.primarySoft,
+                            borderWidth: 1,
+                            borderColor: colors.primary,
+                          },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.calDayNum,
+                          {
+                            color: isSelected
+                              ? "#FFFFFF"
+                              : isToday
+                              ? colors.primaryText
+                              : colors.text,
+                          },
+                        ]}
+                      >
+                        {Number(dateStr.split("-")[2])}
+                      </Text>
+
+                      {hasTasks && (
+                        <View
+                          style={[
+                            styles.calDot,
+                            {
+                              backgroundColor: isSelected
+                                ? "#FFFFFF"
+                                : allDone
+                                ? colors.emerald
+                                : colors.primary,
+                            },
+                          ]}
+                        />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             ))}
           </View>
-        )}
-      </View>
 
-      {/* Tarjeta 4: Hábitos de hoy */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.cardHeader}>
-          <Text style={[styles.sectionHeading, { color: colors.text }]}>
-            Hábitos de hoy
-          </Text>
-          <TouchableOpacity onPress={() => onNavigate("habits")}>
-            <Text style={[styles.linkText, { color: colors.primary }]}>
-              Ver mes →
-            </Text>
-          </TouchableOpacity>
+          <View style={[styles.calLegend, { borderTopColor: colors.borderSubtle }]}>
+            <View style={styles.legendItem}>
+              <View style={[styles.calDot, { backgroundColor: colors.primary }]} />
+              <Text style={[styles.legendText, { color: colors.textMuted }]}>
+                Con tareas
+              </Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.calDot, { backgroundColor: colors.emerald }]} />
+              <Text style={[styles.legendText, { color: colors.textMuted }]}>
+                Completadas
+              </Text>
+            </View>
+          </View>
         </View>
 
-        {habits.length === 0 ? (
-          <View
-            style={[
-              styles.emptyDashedBox,
-              { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-              Crea tus hábitos en la pestaña Hábitos.
-            </Text>
+        {/* Tarjeta 3: Agenda del día */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.cardHeader}>
+            <View>
+              <Text style={[styles.sectionHeading, { color: colors.text }]}>
+                Agenda del día
+              </Text>
+              <Text style={[styles.cardSub, { color: colors.textMuted }]}>
+                {selectedDate}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => onNavigate("tasks")}>
+              <Text style={[styles.linkText, { color: colors.primary }]}>
+                Ver todas →
+              </Text>
+            </TouchableOpacity>
           </View>
-        ) : (
-          <View style={{ gap: 10 }}>
-            {habits.map((habit) => {
-              const weekly = isWeeklyHabit(habit);
-              const quantifiable = isQuantifiableHabit(habit);
-              const val = habit.logs?.[todayStr] || 0;
-              const weeklyCount = weekly ? getWeeklyCount(habit) : 0;
-              const pct = weekly
-                ? Math.min(100, Math.round((weeklyCount / Math.max(1, habit.goal)) * 100))
-                : Math.min(100, Math.round((val / Math.max(1, habit.goal)) * 100));
-              const streak = getDailyStreak(habit, todayStr);
 
-              return (
+          <View style={styles.inlineForm}>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  flex: 1,
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              placeholder="¿Qué quieres lograr hoy?"
+              placeholderTextColor={colors.textMuted}
+              value={newTask}
+              onChangeText={setNewTask}
+              onSubmitEditing={handleAddTask}
+            />
+            <TouchableOpacity
+              onPress={handleAddTask}
+              disabled={addingTask}
+              style={[
+                styles.primaryBtn,
+                { backgroundColor: colors.primary },
+                addingTask && styles.disabled,
+              ]}
+            >
+              <Text style={styles.primaryBtnText}>
+                {addingTask ? "..." : "Añadir"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {selectedDayTasks.length === 0 ? (
+            <View
+              style={[
+                styles.emptyDashedBox,
+                { backgroundColor: colors.cardSubtle, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>
+                Día despejado
+              </Text>
+              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+                No tienes tareas programadas para esta fecha.
+              </Text>
+            </View>
+          ) : (
+            <View style={{ gap: 8 }}>
+              {selectedDayTasks.map((task) => (
                 <View
-                  key={habit.id}
+                  key={task.id}
                   style={[
-                    styles.habitMiniCard,
+                    styles.taskItemRow,
                     {
                       backgroundColor: colors.cardSubtle,
                       borderColor: colors.borderSubtle,
                     },
                   ]}
                 >
-                  <View style={styles.habitMiniTop}>
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <View style={styles.habitNameRow}>
-                        <Text
-                          style={[styles.habitMiniTitle, { color: colors.text }]}
-                          numberOfLines={1}
-                        >
-                          {habit.name}
-                        </Text>
-                        {streak > 0 && (
-                          <View
-                            style={[
-                              styles.streakPill,
-                              { backgroundColor: colors.amberSoft },
-                            ]}
-                          >
-                            <Text
-                              style={[styles.streakText, { color: colors.amber }]}
-                            >
-                              🔥 {streak}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                      <Text style={[styles.habitMiniSub, { color: colors.textMuted }]}>
-                        {weekly
-                          ? `${weeklyCount} / ${habit.goal} esta semana`
-                          : quantifiable
-                          ? `${val} / ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""}`
-                          : val > 0
-                          ? "Completado hoy"
-                          : "Pendiente hoy"}
-                      </Text>
-                    </View>
-
-                    <TouchableOpacity
-                      onPress={() => updateHabitToday(habit)}
-                      style={[
-                        styles.habitActionBtn,
-                        {
-                          backgroundColor:
-                            pct >= 100 ? colors.emerald : colors.primary,
-                        },
-                      ]}
-                    >
-                      <Text style={styles.habitActionText}>
-                        {quantifiable ? "+1" : val > 0 ? "✓" : "Marcar"}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View
-                    style={[styles.miniTrack, { backgroundColor: colors.pillBg }]}
+                  <TouchableOpacity
+                    onPress={() => handleToggleTask(task.id)}
+                    style={styles.taskToggleArea}
                   >
                     <View
                       style={[
-                        styles.miniFill,
-                        {
-                          width: `${pct}%`,
-                          backgroundColor:
-                            pct >= 100 ? colors.emerald : colors.primary,
-                        },
+                        styles.checkboxCircle,
+                        task.completed
+                          ? { backgroundColor: colors.primary, borderColor: colors.primary }
+                          : { backgroundColor: colors.card, borderColor: colors.border },
                       ]}
-                    />
-                  </View>
+                    >
+                      {task.completed && <Text style={styles.checkMark}>✓</Text>}
+                    </View>
+                    <Text
+                      style={[
+                        styles.taskTitleText,
+                        { color: task.completed ? colors.textMuted : colors.text },
+                        task.completed && styles.lineThrough,
+                      ]}
+                    >
+                      {task.title}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => handleDeleteTask(task.id)}
+                    style={styles.smallDeleteBtn}
+                  >
+                    <AppIcon name="x" size={14} color={colors.textMuted} />
+                  </TouchableOpacity>
                 </View>
-              );
-            })}
-          </View>
-        )}
-      </View>
+              ))}
+            </View>
+          )}
+        </View>
 
-      {/* Tarjeta 5: Notas rápidas */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.cardHeader}>
-          <View style={styles.noteHeaderLeft}>
-            <Text style={[styles.cardTitle, { color: colors.text }]}>
-              Notas rápidas
+        {/* Tarjeta 4: Hábitos de hoy */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.cardHeader}>
+            <Text style={[styles.sectionHeading, { color: colors.text }]}>
+              Hábitos de hoy
             </Text>
-            {noteStatus !== "idle" && (
-              <Text style={[styles.syncBadge, { color: colors.textMuted }]}>
-                {noteStatus === "saving" ? "· Guardando..." : "· Guardado"}
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.noteHeaderActions}>
-            {Boolean(quickNote.trim()) && (
-              <TouchableOpacity onPress={() => handleQuickNoteChange("")}>
-                <Text style={[styles.clearText, { color: colors.textMuted }]}>
-                  Limpiar
-                </Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity onPress={() => onNavigate("notes")}>
+            <TouchableOpacity onPress={() => onNavigate("habits")}>
               <Text style={[styles.linkText, { color: colors.primary }]}>
-                Abrir notas →
+                Ver mes →
               </Text>
             </TouchableOpacity>
           </View>
+
+          {habits.length === 0 ? (
+            <View
+              style={[
+                styles.emptyDashedBox,
+                { backgroundColor: colors.cardSubtle, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+                Crea tus hábitos en la pestaña Hábitos.
+              </Text>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {habits.map((habit) => {
+                const weekly = isWeeklyHabit(habit);
+                const quantifiable = isQuantifiableHabit(habit);
+                const val = habit.logs?.[todayStr] || 0;
+                const weeklyCount = weekly ? getWeeklyCount(habit) : 0;
+                const pct = weekly
+                  ? Math.min(100, Math.round((weeklyCount / Math.max(1, habit.goal)) * 100))
+                  : Math.min(100, Math.round((val / Math.max(1, habit.goal)) * 100));
+                const streak = getDailyStreak(habit, todayStr);
+
+                return (
+                  <View
+                    key={habit.id}
+                    style={[
+                      styles.habitMiniCard,
+                      {
+                        backgroundColor: colors.cardSubtle,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <View style={styles.habitMiniTop}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <View style={styles.habitNameRow}>
+                          <Text
+                            style={[styles.habitMiniTitle, { color: colors.text }]}
+                            numberOfLines={1}
+                          >
+                            {habit.name}
+                          </Text>
+                          {streak > 0 && (
+                            <View
+                              style={[
+                                styles.streakPill,
+                                { backgroundColor: colors.amberSoft },
+                              ]}
+                            >
+                              <Text
+                                style={[styles.streakText, { color: colors.amber }]}
+                              >
+                                🔥 {streak}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={[styles.habitMiniSub, { color: colors.textMuted }]}>
+                          {weekly
+                            ? `${weeklyCount} / ${habit.goal} esta semana`
+                            : quantifiable
+                            ? `${val} / ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""}`
+                            : val > 0
+                            ? "Completado hoy"
+                            : "Pendiente hoy"}
+                        </Text>
+                      </View>
+
+                      <TouchableOpacity
+                        onPress={() => updateHabitToday(habit)}
+                        style={[
+                          styles.habitActionBtn,
+                          {
+                            backgroundColor:
+                              pct >= 100 ? colors.emerald : colors.primary,
+                          },
+                        ]}
+                      >
+                        <Text style={styles.habitActionText}>
+                          {quantifiable ? "+1" : val > 0 ? "✓" : "Marcar"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View
+                      style={[styles.miniTrack, { backgroundColor: colors.pillBg }]}
+                    >
+                      <View
+                        style={[
+                          styles.miniFill,
+                          {
+                            width: `${pct}%`,
+                            backgroundColor:
+                              pct >= 100 ? colors.emerald : colors.primary,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
         </View>
 
-        <TextInput
+        {/* Tarjeta 5: Notas rápidas */}
+        <View
           style={[
-            styles.quickTextarea,
-            {
-              backgroundColor: colors.inputBg,
-              borderColor: colors.border,
-              color: colors.text,
-            },
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
           ]}
-          placeholder="Apunta una idea rápida antes de que se escape..."
-          placeholderTextColor={colors.textMuted}
-          multiline
-          value={quickNote}
-          onChangeText={handleQuickNoteChange}
-        />
-      </View>
-    </ScrollView>
+        >
+          <View style={styles.cardHeader}>
+            <View style={styles.noteHeaderLeft}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                Notas rápidas
+              </Text>
+              {noteStatus !== "idle" && (
+                <Text style={[styles.syncBadge, { color: colors.textMuted }]}>
+                  {noteStatus === "saving" ? "· Guardando..." : "· Guardado"}
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.noteHeaderActions}>
+              {Boolean(quickNote.trim()) && (
+                <TouchableOpacity onPress={() => handleQuickNoteChange("")}>
+                  <Text style={[styles.clearText, { color: colors.textMuted }]}>
+                    Limpiar
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity onPress={() => onNavigate("notes")}>
+                <Text style={[styles.linkText, { color: colors.primary }]}>
+                  Abrir notas →
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <TextInput
+            style={[
+              styles.quickTextarea,
+              {
+                backgroundColor: colors.inputBg,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
+            placeholder="Apunta una idea rápida antes de que se escape..."
+            placeholderTextColor={colors.textMuted}
+            multiline
+            value={quickNote}
+            onChangeText={handleQuickNoteChange}
+          />
+        </View>
+      </ScrollView>
+
+      {/* Mini pop-up para añadir tarea al tocar un día del calendario */}
+      <Modal
+        visible={dayModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDayModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setDayModalVisible(false)}
+          />
+
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalEyebrow, { color: colors.primary }]}>
+                  {selectedDate === todayStr ? "HOY · " : ""}
+                  {selectedDate}
+                </Text>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>
+                  {formatReadableDate(selectedDate)}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => setDayModalVisible(false)}
+                style={[styles.modalCloseBtn, { backgroundColor: colors.pillBg }]}
+              >
+                <AppIcon name="x" size={15} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {selectedDayTasks.length > 0 && (
+              <View style={styles.modalExistingList}>
+                {selectedDayTasks.slice(0, 3).map((t) => (
+                  <TouchableOpacity
+                    key={t.id}
+                    onPress={() => handleToggleTask(t.id)}
+                    style={[
+                      styles.modalMiniTask,
+                      {
+                        backgroundColor: colors.cardSubtle,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.modalMiniCheck,
+                        t.completed
+                          ? { backgroundColor: colors.primary, borderColor: colors.primary }
+                          : { backgroundColor: colors.card, borderColor: colors.border },
+                      ]}
+                    >
+                      {t.completed && <Text style={styles.checkMark}>✓</Text>}
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.modalMiniTaskText,
+                        { color: t.completed ? colors.textMuted : colors.text },
+                        t.completed && styles.lineThrough,
+                      ]}
+                    >
+                      {t.title}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+                {selectedDayTasks.length > 3 && (
+                  <Text style={[styles.modalMoreText, { color: colors.textMuted }]}>
+                    +{selectedDayTasks.length - 3} más en este día
+                  </Text>
+                )}
+              </View>
+            )}
+
+            <TextInput
+              style={[
+                styles.modalInput,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              placeholder="Nueva tarea para este día..."
+              placeholderTextColor={colors.textMuted}
+              value={modalTaskTitle}
+              onChangeText={setModalTaskTitle}
+              onSubmitEditing={handleAddModalTask}
+              autoFocus
+            />
+
+            <View style={styles.modalActionsRow}>
+              <TouchableOpacity
+                onPress={() => setDayModalVisible(false)}
+                style={[styles.modalCancelBtn, { backgroundColor: colors.pillBg }]}
+              >
+                <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>
+                  Cerrar
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleAddModalTask}
+                disabled={addingModalTask || !modalTaskTitle.trim()}
+                style={[
+                  styles.modalSaveBtn,
+                  { backgroundColor: colors.primary },
+                  (addingModalTask || !modalTaskTitle.trim()) && styles.disabled,
+                ]}
+              >
+                <Text style={styles.modalSaveText}>
+                  {addingModalTask ? "Añadiendo..." : "+ Añadir tarea"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
   );
 }
 
@@ -1372,5 +1540,110 @@ const styles = StyleSheet.create({
     minHeight: 96,
     textAlignVertical: "top",
     fontSize: 14,
+  },
+  // Estilos del mini pop-up de día
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(9, 9, 11, 0.55)",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    borderRadius: 26,
+    borderWidth: 1,
+    padding: 18,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 8,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 14,
+  },
+  modalEyebrow: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    textTransform: "capitalize",
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalExistingList: {
+    gap: 6,
+    marginBottom: 12,
+  },
+  modalMiniTask: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  modalMiniCheck: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalMiniTaskText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "500",
+  },
+  modalMoreText: {
+    fontSize: 11,
+    textAlign: "right",
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    marginBottom: 14,
+  },
+  modalActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  modalCancelText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  modalSaveBtn: {
+    flex: 1.4,
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  modalSaveText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
   },
 });

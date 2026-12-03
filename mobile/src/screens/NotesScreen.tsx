@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { apiRequest } from "../api/client";
+import { getCached, getCachedSync, setCached } from "../cache/store";
 import { useTheme } from "../theme";
 
 export interface NoteItem {
@@ -48,42 +48,79 @@ function normalizeNote(raw: Record<string, unknown>): NoteItem {
   };
 }
 
+function extractNormalizedNotes(data: any): NoteItem[] {
+  const rawNotes = Array.isArray(data?.notes) ? data.notes : [];
+  return rawNotes.map((item: Record<string, unknown>) => normalizeNote(item));
+}
+
 export default function NotesScreen({ token }: Props) {
   const { colors } = useTheme();
 
-  const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [notes, setNotes] = useState<NoteItem[]>(() =>
+    extractNormalizedNotes(getCachedSync<any>("notes_all"))
+  );
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(() => {
+    const initial = extractNormalizedNotes(getCachedSync<any>("notes_all"));
+    return initial[0]?.id ?? null;
+  });
   const [noteSearch, setNoteSearch] = useState("");
   const [editingMode, setEditingMode] = useState(false);
 
-  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
 
   const patchTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
+  const persistNotesCache = useCallback(async (updatedNotes: NoteItem[]) => {
+    const existing = (await getCached<any>("notes_all")) || {};
+    await setCached("notes_all", {
+      ...existing,
+      notes: updatedNotes.map((n) => ({
+        id: n.id,
+        title: n.title,
+        content: n.content,
+        pinned: n.pinned,
+        updatedAt: n.updatedAt,
+      })),
+    });
+  }, []);
+
   const loadNotes = useCallback(
     async (isRefresh = false) => {
       if (isRefresh) setRefreshing(true);
-      else setLoading(true);
+      else setSyncing(true);
 
+      // 1. Pintar caché local inmediatamente si existe
+      const cachedData = await getCached<any>("notes_all");
+      if (cachedData && Array.isArray(cachedData.notes)) {
+        const cachedNormalized = extractNormalizedNotes(cachedData);
+        setNotes(cachedNormalized);
+        setSelectedNoteId((prev) =>
+          prev && cachedNormalized.some((n) => n.id === prev)
+            ? prev
+            : cachedNormalized[0]?.id ?? null
+        );
+      }
+
+      // 2. Sincronizar con el servidor en segundo plano
       try {
         const data = await apiRequest("/notes", { method: "GET" }, token);
-        const rawNotes = Array.isArray(data?.notes) ? data.notes : [];
-        const normalized = rawNotes.map((item: Record<string, unknown>) =>
-          normalizeNote(item)
-        );
+        const normalized = extractNormalizedNotes(data);
         setNotes(normalized);
         setSelectedNoteId((prev) =>
-          prev && normalized.some((n: NoteItem) => n.id === prev)
+          prev && normalized.some((n) => n.id === prev)
             ? prev
             : normalized[0]?.id ?? null
         );
+        setCached("notes_all", data);
       } catch (err: any) {
-        Alert.alert("Error", err?.message || "No se pudieron cargar las notas.");
+        if (isRefresh) {
+          Alert.alert("Error", err?.message || "No se pudieron cargar las notas.");
+        }
       } finally {
-        setLoading(false);
+        setSyncing(false);
         setRefreshing(false);
       }
     },
@@ -113,7 +150,11 @@ export default function NotesScreen({ token }: Props) {
         token
       );
       const created = normalizeNote(createdRaw as Record<string, unknown>);
-      setNotes((prev) => [created, ...prev]);
+      setNotes((prev) => {
+        const next = [created, ...prev];
+        persistNotesCache(next);
+        return next;
+      });
       setSelectedNoteId(created.id);
       setSaveState("idle");
       setEditingMode(true);
@@ -139,9 +180,13 @@ export default function NotesScreen({ token }: Props) {
         token
       );
       const updated = normalizeNote(updatedRaw as Record<string, unknown>);
-      setNotes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, updatedAt: updated.updatedAt } : n))
-      );
+      setNotes((prev) => {
+        const next = prev.map((n) =>
+          n.id === id ? { ...n, updatedAt: updated.updatedAt } : n
+        );
+        persistNotesCache(next);
+        return next;
+      });
       setSaveState("saved");
     } catch {
       setSaveState("idle");
@@ -150,9 +195,13 @@ export default function NotesScreen({ token }: Props) {
 
   const handleUpdateNote = (id: string, patch: Partial<NoteItem>) => {
     const nowLabel = formatNoteDate(new Date());
-    setNotes((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: nowLabel } : n))
-    );
+    setNotes((prev) => {
+      const next = prev.map((n) =>
+        n.id === id ? { ...n, ...patch, updatedAt: nowLabel } : n
+      );
+      persistNotesCache(next);
+      return next;
+    });
 
     const serverPatch: { title?: string; content?: string; pinned?: boolean } = {};
     if (patch.title !== undefined) serverPatch.title = patch.title;
@@ -188,6 +237,7 @@ export default function NotesScreen({ token }: Props) {
     const prevNotes = notes;
     const remaining = notes.filter((n) => n.id !== id);
     setNotes(remaining);
+    persistNotesCache(remaining);
     if (selectedNoteId === id) {
       setSelectedNoteId(remaining[0]?.id ?? null);
       setEditingMode(false);
@@ -197,6 +247,7 @@ export default function NotesScreen({ token }: Props) {
       await apiRequest(`/notes/${id}`, { method: "DELETE" }, token);
     } catch (err: any) {
       setNotes(prevNotes);
+      persistNotesCache(prevNotes);
       Alert.alert("Error", err?.message || "No se pudo eliminar la nota.");
     }
   }
@@ -349,9 +400,16 @@ export default function NotesScreen({ token }: Props) {
       {/* Cabecera + botón Nueva nota */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>
-            CUADERNO PERSONAL
-          </Text>
+          <View style={styles.eyebrowRow}>
+            <Text style={[styles.eyebrow, { color: colors.primary }]}>
+              CUADERNO PERSONAL
+            </Text>
+            {syncing && (
+              <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
+                · Sincronizando
+              </Text>
+            )}
+          </View>
           <Text style={[styles.heading, { color: colors.text }]}>Notas</Text>
         </View>
 
@@ -392,13 +450,7 @@ export default function NotesScreen({ token }: Props) {
           onChangeText={setNoteSearch}
         />
 
-        {loading ? (
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-            style={{ marginVertical: 28 }}
-          />
-        ) : filteredNotes.length === 0 ? (
+        {filteredNotes.length === 0 ? (
           <View style={styles.emptyWrap}>
             <Text style={[styles.emptyTitle, { color: colors.textMuted }]}>
               {notes.length === 0
@@ -505,10 +557,19 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
+  eyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   eyebrow: {
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
+  },
+  syncingTag: {
+    fontSize: 10,
+    fontWeight: "500",
   },
   heading: {
     fontSize: 26,
