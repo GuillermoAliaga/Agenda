@@ -64,6 +64,15 @@ function formatReadableDate(dateStr: string): string {
   });
 }
 
+function formatShortDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  return date.toLocaleDateString("es-ES", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
 function getGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return "Buenos días";
@@ -137,7 +146,10 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
   });
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
-  // Estado del mini pop-up al tocar un día del calendario
+  // Paso 1: mini burbuja "+" al tocar un día del calendario
+  const [quickAddBubbleDate, setQuickAddBubbleDate] = useState<string | null>(null);
+
+  // Paso 2: pop-up completo de agregar tarea al tocar el "+"
   const [dayModalVisible, setDayModalVisible] = useState(false);
   const [modalTaskTitle, setModalTaskTitle] = useState("");
   const [addingModalTask, setAddingModalTask] = useState(false);
@@ -238,6 +250,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
   const changeMonth = (delta: number) => {
     const next = new Date(year, month + delta, 1);
     setCurrentMonth(next);
+    setQuickAddBubbleDate(null);
     const nextMonthKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
     if (nextMonthKey === todayStr.slice(0, 7)) {
       setSelectedDate(todayStr);
@@ -246,8 +259,18 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
     }
   };
 
-  const handleOpenDayPopup = (dateStr: string) => {
+  // Al pulsar un día en el calendario: selecciona el día y muestra el mini pop-up "+"
+  const handleSelectCalendarDay = (dateStr: string) => {
     setSelectedDate(dateStr);
+    setQuickAddBubbleDate((prev) => (prev === dateStr ? null : dateStr));
+  };
+
+  // Al pulsar el "+" de la mini burbuja: abre el pop-up completo de agregar tarea
+  const handleOpenFullDayModal = () => {
+    if (quickAddBubbleDate) {
+      setSelectedDate(quickAddBubbleDate);
+    }
+    setQuickAddBubbleDate(null);
     setModalTaskTitle("");
     setDayModalVisible(true);
   };
@@ -479,6 +502,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                   const now = new Date();
                   setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
                   setSelectedDate(todayStr);
+                  setQuickAddBubbleDate(null);
                 }}
                 style={[styles.pillBtn, { backgroundColor: colors.primarySoft }]}
               >
@@ -639,7 +663,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                   return (
                     <TouchableOpacity
                       key={dateStr}
-                      onPress={() => handleOpenDayPopup(dateStr)}
+                      onPress={() => handleSelectCalendarDay(dateStr)}
                       style={[
                         styles.calDayCell,
                         isSelected && { backgroundColor: colors.primary },
@@ -686,6 +710,32 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
               </View>
             ))}
           </View>
+
+          {/* Mini pop-up flotante con el "+" al tocar un día */}
+          {quickAddBubbleDate && (
+            <View style={styles.quickBubbleWrap}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={handleOpenFullDayModal}
+                style={[
+                  styles.quickBubblePill,
+                  {
+                    backgroundColor: colors.cardSubtle,
+                    borderColor: colors.primary,
+                  },
+                ]}
+              >
+                <View style={[styles.quickBubblePlusCircle, { backgroundColor: colors.primary }]}>
+                  <Text style={styles.quickBubblePlusIcon}>+</Text>
+                </View>
+                <Text style={[styles.quickBubbleLabel, { color: colors.text }]}>
+                  {quickAddBubbleDate === todayStr
+                    ? "Hoy"
+                    : formatShortDate(quickAddBubbleDate)}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <View style={[styles.calLegend, { borderTopColor: colors.borderSubtle }]}>
             <View style={styles.legendItem}>
@@ -999,7 +1049,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
         </View>
       </ScrollView>
 
-      {/* Mini pop-up para añadir tarea al tocar un día del calendario */}
+      {/* Pop-up completo de agregar tarea (se abre al pulsar el "+" de la mini burbuja) */}
       <Modal
         visible={dayModalVisible}
         transparent
@@ -1359,6 +1409,44 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     marginTop: 3,
   },
+  // Mini burbuja "+" al tocar un día
+  quickBubbleWrap: {
+    alignItems: "center",
+    marginTop: 12,
+  },
+  quickBubblePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingLeft: 5,
+    paddingRight: 13,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  quickBubblePlusCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quickBubblePlusIcon: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  quickBubbleLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    textTransform: "capitalize",
+  },
   calLegend: {
     flexDirection: "row",
     justifyContent: "center",
@@ -1541,7 +1629,7 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
     fontSize: 14,
   },
-  // Estilos del mini pop-up de día
+  // Estilos del pop-up completo
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(9, 9, 11, 0.55)",

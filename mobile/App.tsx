@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { apiRequest, clearToken, getToken, saveToken } from "./src/api/client";
-import { clearMemoryCache, setCached } from "./src/cache/store";
+import { clearMemoryCache, getCached, getCachedSync, setCached } from "./src/cache/store";
 import { ThemeProvider, useTheme } from "./src/theme";
 import AppIcon, { type IconName } from "./src/components/AppIcon";
 import HomeScreen from "./src/screens/HomeScreen";
@@ -33,7 +33,10 @@ function MainApp() {
 
   const [checkingSession, setCheckingSession] = useState(true);
   const [token, setToken] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<string>("");
+  const [currentUser, setCurrentUser] = useState<string>(() => {
+    const cached = getCachedSync<string>("current_user");
+    return typeof cached === "string" ? cached : "";
+  });
   const [activeTab, setActiveTab] = useState<TabKey>("home");
   const [visitedTabs, setVisitedTabs] = useState<Record<TabKey, boolean>>({
     home: true,
@@ -53,7 +56,13 @@ function MainApp() {
   useEffect(() => {
     (async () => {
       try {
-        const saved = await getToken();
+        const [saved, savedUser] = await Promise.all([
+          getToken(),
+          getCached<string>("current_user"),
+        ]);
+        if (typeof savedUser === "string" && savedUser.trim()) {
+          setCurrentUser(savedUser.trim());
+        }
         if (saved) {
           setToken(saved);
           // Precarga silenciosa en paralelo para despertar el servidor de inmediato
@@ -104,9 +113,11 @@ function MainApp() {
         throw new Error("El servidor no devolvió un token válido.");
       }
 
+      const resolvedUser = String(data?.username || cleanUser).trim();
       await saveToken(receivedToken);
+      await setCached("current_user", resolvedUser);
       setToken(receivedToken);
-      setCurrentUser(data?.username || cleanUser);
+      setCurrentUser(resolvedUser);
       setPassword("");
       setActiveTab("home");
     } catch (err: any) {
@@ -121,6 +132,7 @@ function MainApp() {
 
   async function handleLogout() {
     await clearToken();
+    await setCached("current_user", "");
     clearMemoryCache();
     setToken(null);
     setCurrentUser("");
@@ -137,6 +149,9 @@ function MainApp() {
   }
 
   if (token) {
+    const displayName = currentUser.trim();
+    const userInitial = displayName ? displayName.charAt(0).toUpperCase() : "H";
+
     const navItems: {
       id: TabKey;
       label: string;
@@ -164,12 +179,14 @@ function MainApp() {
         >
           <View style={styles.brandRow}>
             <View style={[styles.logoBadge, { backgroundColor: colors.primary }]}>
-              <Text style={styles.logoText}>F</Text>
+              <Text style={styles.logoText}>{userInitial}</Text>
             </View>
             <View>
-              <Text style={[styles.topTitle, { color: colors.text }]}>FocusFlow</Text>
+              <Text style={[styles.topTitle, { color: colors.text }]}>
+                {displayName ? `Hola, ${displayName}` : "Hola"}
+              </Text>
               <Text style={[styles.topSubtitle, { color: colors.textMuted }]}>
-                {currentUser ? `@${currentUser}` : "Productividad personal"}
+                Tu espacio personal
               </Text>
             </View>
           </View>
