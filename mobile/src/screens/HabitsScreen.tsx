@@ -94,7 +94,7 @@ function normalizeHabits(raw: unknown): HabitItem[] {
 }
 
 export default function HabitsScreen({ token }: Props) {
-  const { colors } = useTheme();
+  const { darkMode, colors } = useTheme();
   const todayStr = formatDate(new Date());
   const currentWeekDates = getCurrentWeekDates(todayStr);
 
@@ -117,7 +117,6 @@ export default function HabitsScreen({ token }: Props) {
   const [syncing, setSyncing] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Formulario nuevo hábito
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
   const [frequency, setFrequency] = useState<HabitFrequency>("daily");
@@ -125,12 +124,16 @@ export default function HabitsScreen({ token }: Props) {
   const [unitInput, setUnitInput] = useState("");
   const [creating, setCreating] = useState(false);
 
+  const surfaceStyle = {
+    backgroundColor: colors.card,
+    borderColor: darkMode ? colors.borderSubtle : "transparent",
+  };
+
   const loadHabits = useCallback(
     async (isRefresh = false) => {
       if (isRefresh) setRefreshing(true);
       else setSyncing(true);
 
-      // 1. Pintar caché local inmediatamente si existe
       const cached = await getCached<unknown>(`habits_${monthKey}`);
       if (Array.isArray(cached)) {
         setHabits(normalizeHabits(cached));
@@ -138,7 +141,6 @@ export default function HabitsScreen({ token }: Props) {
         setHabits([]);
       }
 
-      // 2. Sincronizar con el servidor en segundo plano
       try {
         const data = await apiRequest(
           `/habits/month?month=${encodeURIComponent(monthKey)}`,
@@ -328,48 +330,43 @@ export default function HabitsScreen({ token }: Props) {
       {/* Cabecera + Selector de mes */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <View style={styles.eyebrowRow}>
-            <Text style={[styles.eyebrow, { color: colors.primary }]}>
-              CONSTANCIA MENSUAL
-            </Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.heading, { color: colors.text }]}>Hábitos</Text>
             {syncing && (
               <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
                 · Sincronizando
               </Text>
             )}
           </View>
-          <Text style={[styles.heading, { color: colors.text }]}>Hábitos</Text>
         </View>
 
         <View
           style={[
             styles.monthSwitcher,
-            { backgroundColor: colors.card, borderColor: colors.border },
+            {
+              backgroundColor: colors.card,
+              borderColor: darkMode ? colors.borderSubtle : "transparent",
+            },
           ]}
         >
           <TouchableOpacity onPress={() => changeMonth(-1)} style={styles.monthArrowBtn}>
-            <Text style={[styles.monthArrowText, { color: colors.text }]}>←</Text>
+            <Text style={[styles.monthArrowText, { color: colors.text }]}>‹</Text>
           </TouchableOpacity>
           <Text style={[styles.monthText, { color: colors.text }]}>{monthLabel}</Text>
           <TouchableOpacity onPress={() => changeMonth(1)} style={styles.monthArrowBtn}>
-            <Text style={[styles.monthArrowText, { color: colors.text }]}>→</Text>
+            <Text style={[styles.monthArrowText, { color: colors.text }]}>›</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Resumen rápido + botón Nuevo hábito */}
-      <View
-        style={[
-          styles.summaryBar,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
+      {/* Barra resumen + botón Nuevo hábito */}
+      <View style={[styles.surface, styles.summaryBar, surfaceStyle]}>
         <View>
+          <Text style={[styles.summaryValue, { color: colors.text }]}>
+            {completedTodayCount} de {habits.length}
+          </Text>
           <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
             Cumplidos hoy
-          </Text>
-          <Text style={[styles.summaryValue, { color: colors.text }]}>
-            {completedTodayCount}/{habits.length}
           </Text>
         </View>
 
@@ -391,34 +388,21 @@ export default function HabitsScreen({ token }: Props) {
         </TouchableOpacity>
       </View>
 
-      {/* Formulario desplegable para crear hábito */}
+      {/* Formulario desplegable */}
       {showForm && (
-        <View
-          style={[
-            styles.formCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.formTitle, { color: colors.text }]}>
-            Crear nuevo hábito
-          </Text>
-
+        <View style={[styles.surface, styles.formCard, surfaceStyle]}>
           <TextInput
             style={[
               styles.input,
-              {
-                backgroundColor: colors.inputBg,
-                borderColor: colors.border,
-                color: colors.text,
-              },
+              { backgroundColor: colors.inputBg, color: colors.text },
             ]}
-            placeholder="Ej. Leer, Entrenar, Beber agua..."
+            placeholder="Nombre del hábito (ej. Leer, Entrenar...)"
             placeholderTextColor={colors.textMuted}
             value={name}
             onChangeText={setName}
           />
 
-          <View style={styles.freqRow}>
+          <View style={[styles.segmentedControl, { backgroundColor: colors.pillBg }]}>
             {freqOptions.map(([key, label]) => {
               const active = frequency === key;
               return (
@@ -430,16 +414,20 @@ export default function HabitsScreen({ token }: Props) {
                     if (key === "quantifiable" && goalInput === "1") setGoalInput("8");
                   }}
                   style={[
-                    styles.freqChip,
-                    {
-                      backgroundColor: active ? colors.primary : colors.pillBg,
-                    },
+                    styles.segmentItem,
+                    active && [
+                      styles.segmentItemActive,
+                      { backgroundColor: colors.card },
+                    ],
                   ]}
                 >
                   <Text
                     style={[
-                      styles.freqChipText,
-                      { color: active ? "#FFFFFF" : colors.textSecondary },
+                      styles.segmentLabel,
+                      {
+                        color: active ? colors.text : colors.textMuted,
+                        fontWeight: active ? "600" : "500",
+                      },
                     ]}
                   >
                     {label}
@@ -454,12 +442,7 @@ export default function HabitsScreen({ token }: Props) {
               <TextInput
                 style={[
                   styles.input,
-                  {
-                    flex: 1,
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
+                  { flex: 1, backgroundColor: colors.inputBg, color: colors.text },
                 ]}
                 placeholder="Meta (ej. 8)"
                 placeholderTextColor={colors.textMuted}
@@ -470,12 +453,7 @@ export default function HabitsScreen({ token }: Props) {
               <TextInput
                 style={[
                   styles.input,
-                  {
-                    flex: 1.5,
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
+                  { flex: 1.5, backgroundColor: colors.inputBg, color: colors.text },
                 ]}
                 placeholder="Unidad (ej. vasos, págs)"
                 placeholderTextColor={colors.textMuted}
@@ -489,11 +467,7 @@ export default function HabitsScreen({ token }: Props) {
             <TextInput
               style={[
                 styles.input,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
+                { backgroundColor: colors.inputBg, color: colors.text },
               ]}
               placeholder="Días por semana (ej. 3)"
               placeholderTextColor={colors.textMuted}
@@ -521,21 +495,16 @@ export default function HabitsScreen({ token }: Props) {
 
       {/* Listado de hábitos */}
       {habits.length === 0 ? (
-        <View
-          style={[
-            styles.emptyDashedBox,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
+        <View style={[styles.surface, styles.emptyBox, surfaceStyle]}>
           <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>
-            Aún no tienes hábitos
+            Sin hábitos todavía
           </Text>
           <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-            Pulsa "+ Nuevo hábito" para empezar a medir tu constancia.
+            Pulsa "+ Nuevo hábito" para empezar a registrar tu constancia.
           </Text>
         </View>
       ) : (
-        <View style={{ gap: 14 }}>
+        <View style={{ gap: 12 }}>
           {habits.map((habit) => {
             const weekly = isWeeklyHabit(habit);
             const quantifiable = isQuantifiableHabit(habit);
@@ -551,15 +520,10 @@ export default function HabitsScreen({ token }: Props) {
               (d) => (habit.logs?.[d] || 0) >= (weekly ? 1 : habit.goal)
             ).length;
 
+            const doneToday = todayPct >= 100;
+
             return (
-              <View
-                key={habit.id}
-                style={[
-                  styles.habitCard,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                {/* Cabecera de la tarjeta del hábito */}
+              <View key={habit.id} style={[styles.surface, styles.habitCard, surfaceStyle]}>
                 <View style={styles.habitTopRow}>
                   <View style={{ flex: 1, marginRight: 8 }}>
                     <View style={styles.habitTitleRow}>
@@ -567,25 +531,18 @@ export default function HabitsScreen({ token }: Props) {
                         {habit.name}
                       </Text>
                       {streak > 0 && (
-                        <View
-                          style={[
-                            styles.streakPill,
-                            { backgroundColor: colors.amberSoft },
-                          ]}
-                        >
-                          <Text style={[styles.streakText, { color: colors.amber }]}>
-                            🔥 {streak}
-                          </Text>
-                        </View>
+                        <Text style={[styles.streakLabel, { color: colors.amber }]}>
+                          · {streak}d racha
+                        </Text>
                       )}
                     </View>
 
                     <Text style={[styles.habitMeta, { color: colors.textMuted }]}>
                       {weekly
-                        ? `${weeklyCount} / ${habit.goal} días esta semana · ${completedDaysInMonth} días en el mes`
+                        ? `${weeklyCount} de ${habit.goal} esta semana · ${completedDaysInMonth}d mes`
                         : quantifiable
-                        ? `Hoy: ${todayVal} / ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""} · ${completedDaysInMonth} días cumplidos`
-                        : `${completedDaysInMonth} / ${daysInMonth} días cumplidos este mes`}
+                        ? `Hoy: ${todayVal} de ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""} · ${completedDaysInMonth}d mes`
+                        : `${completedDaysInMonth} de ${daysInMonth} días este mes`}
                     </Text>
                   </View>
 
@@ -606,13 +563,19 @@ export default function HabitsScreen({ token }: Props) {
                       style={[
                         styles.logBtn,
                         {
-                          backgroundColor:
-                            todayPct >= 100 ? colors.emerald : colors.primary,
+                          backgroundColor: doneToday
+                            ? colors.emeraldSoft
+                            : colors.primarySoft,
                         },
                       ]}
                     >
-                      <Text style={styles.logBtnText}>
-                        {quantifiable ? "+1" : todayVal > 0 ? "✓ Hoy" : "Marcar hoy"}
+                      <Text
+                        style={[
+                          styles.logBtnText,
+                          { color: doneToday ? colors.emerald : colors.primaryText },
+                        ]}
+                      >
+                        {quantifiable ? "+1" : todayVal > 0 ? "✓ Hecho" : "Marcar"}
                       </Text>
                     </TouchableOpacity>
 
@@ -625,21 +588,20 @@ export default function HabitsScreen({ token }: Props) {
                   </View>
                 </View>
 
-                {/* Barra de progreso de hoy / semana */}
-                <View style={[styles.progressTrack, { backgroundColor: colors.pillBg }]}>
+                {/* Barra de progreso fina */}
+                <View style={[styles.slimTrack, { backgroundColor: colors.pillBg }]}>
                   <View
                     style={[
-                      styles.progressFill,
+                      styles.slimFill,
                       {
                         width: `${todayPct}%`,
-                        backgroundColor:
-                          todayPct >= 100 ? colors.emerald : colors.primary,
+                        backgroundColor: doneToday ? colors.emerald : colors.primary,
                       },
                     ]}
                   />
                 </View>
 
-                {/* Cuadrícula de días del mes (pulsables para alternar cualquier día) */}
+                {/* Matriz de días del mes */}
                 <View style={styles.monthDotsGrid}>
                   {monthDates.map((dateStr, idx) => {
                     const val = habit.logs?.[dateStr] || 0;
@@ -661,11 +623,8 @@ export default function HabitsScreen({ token }: Props) {
                               : isPartial
                               ? colors.primarySoft
                               : colors.cardSubtle,
-                            borderColor: isToday
-                              ? colors.primary
-                              : isDone
-                              ? colors.emerald
-                              : colors.borderSubtle,
+                            borderWidth: isToday && !isDone ? 1.25 : 0,
+                            borderColor: colors.primary,
                           },
                         ]}
                       >
@@ -698,118 +657,121 @@ export default function HabitsScreen({ token }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingHorizontal: 18,
+    paddingTop: 6,
     paddingBottom: 32,
-    gap: 16,
+    gap: 14,
   },
   headerRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
   },
-  eyebrowRow: {
+  titleRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "baseline",
     gap: 6,
   },
-  eyebrow: {
-    fontSize: 11,
+  heading: {
+    fontSize: 28,
     fontWeight: "700",
-    letterSpacing: 0.8,
+    letterSpacing: -0.7,
   },
   syncingTag: {
-    fontSize: 10,
-    fontWeight: "500",
-  },
-  heading: {
-    fontSize: 26,
-    fontWeight: "700",
-    letterSpacing: -0.5,
-    marginTop: 2,
+    fontSize: 11,
   },
   monthSwitcher: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 4,
+    borderRadius: 11,
+    padding: 3,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
   },
   monthArrowBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   monthArrowText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "600",
+    lineHeight: 18,
   },
   monthText: {
     fontSize: 12,
     fontWeight: "600",
     textTransform: "capitalize",
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
+  },
+  surface: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   summaryBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderRadius: 24,
-    borderWidth: 1,
-    paddingHorizontal: 18,
     paddingVertical: 14,
   },
-  summaryLabel: {
-    fontSize: 11,
-    fontWeight: "500",
-  },
   summaryValue: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "700",
     letterSpacing: -0.4,
-    marginTop: 2,
+  },
+  summaryLabel: {
+    fontSize: 12,
+    marginTop: 1,
   },
   newHabitBtn: {
-    paddingHorizontal: 15,
-    paddingVertical: 10,
-    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
   },
   newHabitBtnText: {
     fontSize: 13,
     fontWeight: "600",
   },
   formCard: {
-    borderRadius: 26,
-    borderWidth: 1,
-    padding: 16,
     gap: 10,
   },
-  formTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
   input: {
-    borderWidth: 1,
-    borderRadius: 15,
-    paddingHorizontal: 14,
+    borderRadius: 11,
+    paddingHorizontal: 13,
     paddingVertical: 11,
     fontSize: 14,
   },
-  freqRow: {
+  segmentedControl: {
     flexDirection: "row",
-    gap: 8,
+    borderRadius: 10,
+    padding: 3,
   },
-  freqChip: {
+  segmentItem: {
     flex: 1,
-    paddingVertical: 9,
-    borderRadius: 13,
+    paddingVertical: 6,
+    borderRadius: 8,
     alignItems: "center",
   },
-  freqChipText: {
+  segmentItemActive: {
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentLabel: {
     fontSize: 12,
-    fontWeight: "600",
   },
   goalRow: {
     flexDirection: "row",
@@ -817,7 +779,7 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     paddingVertical: 12,
-    borderRadius: 15,
+    borderRadius: 11,
     alignItems: "center",
   },
   submitBtnText: {
@@ -826,18 +788,14 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   disabled: {
-    opacity: 0.6,
+    opacity: 0.45,
   },
-  emptyDashedBox: {
-    borderRadius: 24,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    paddingVertical: 32,
-    paddingHorizontal: 16,
+  emptyBox: {
+    paddingVertical: 28,
     alignItems: "center",
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "600",
   },
   emptySub: {
@@ -846,9 +804,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   habitCard: {
-    borderRadius: 26,
-    borderWidth: 1,
-    padding: 16,
     gap: 12,
   },
   habitTopRow: {
@@ -859,25 +814,21 @@ const styles = StyleSheet.create({
   habitTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 5,
   },
   habitName: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "700",
+    letterSpacing: -0.2,
     flexShrink: 1,
   },
-  streakPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  streakText: {
-    fontSize: 11,
+  streakLabel: {
+    fontSize: 12,
     fontWeight: "700",
   },
   habitMeta: {
-    fontSize: 11,
-    marginTop: 3,
+    fontSize: 12,
+    marginTop: 2,
   },
   habitControls: {
     flexDirection: "row",
@@ -885,38 +836,37 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   stepBtn: {
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    borderRadius: 11,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
   stepBtnText: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "600",
   },
   logBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
   logBtnText: {
-    color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "600",
   },
   deleteIconBtn: {
-    width: 26,
-    height: 26,
+    width: 24,
+    height: 24,
     alignItems: "center",
     justifyContent: "center",
   },
-  progressTrack: {
-    height: 7,
-    borderRadius: 999,
+  slimTrack: {
+    height: 4,
+    borderRadius: 2,
     overflow: "hidden",
   },
-  progressFill: {
+  slimFill: {
     height: "100%",
-    borderRadius: 999,
+    borderRadius: 2,
   },
   monthDotsGrid: {
     flexDirection: "row",
@@ -924,10 +874,9 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   dayChip: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    borderWidth: 1,
+    width: 27,
+    height: 27,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
   },

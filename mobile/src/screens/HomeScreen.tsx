@@ -73,13 +73,6 @@ function formatShortDate(dateStr: string): string {
   });
 }
 
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Buenos días";
-  if (hour < 20) return "Buenas tardes";
-  return "Buenas noches";
-}
-
 function getCurrentWeekDates(referenceDateStr: string): string[] {
   const [y, m, d] = referenceDateStr.split("-").map(Number);
   const date = new Date(y, m - 1, d);
@@ -135,8 +128,8 @@ function normalizeTaskList(raw: unknown, fallbackDate: string): TaskSummary[] {
   }));
 }
 
-export default function HomeScreen({ token, username, onNavigate }: Props) {
-  const { colors } = useTheme();
+export default function HomeScreen({ token, onNavigate }: Props) {
+  const { darkMode, colors } = useTheme();
   const todayStr = formatDate(new Date());
   const currentWeekDates = getCurrentWeekDates(todayStr);
 
@@ -180,6 +173,11 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
   });
   const [noteStatus, setNoteStatus] = useState<"idle" | "saving" | "saved">("idle");
   const quickNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const surfaceStyle = {
+    backgroundColor: colors.card,
+    borderColor: darkMode ? colors.borderSubtle : "transparent",
+  };
 
   const loadDashboard = useCallback(
     async (isRefresh = false) => {
@@ -259,13 +257,11 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
     }
   };
 
-  // Al pulsar un día en el calendario: selecciona el día y muestra el mini pop-up "+"
   const handleSelectCalendarDay = (dateStr: string) => {
     setSelectedDate(dateStr);
     setQuickAddBubbleDate((prev) => (prev === dateStr ? null : dateStr));
   };
 
-  // Al pulsar el "+" de la mini burbuja: abre el pop-up completo de agregar tarea
   const handleOpenFullDayModal = () => {
     if (quickAddBubbleDate) {
       setSelectedDate(quickAddBubbleDate);
@@ -476,12 +472,15 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
           />
         }
       >
-        {/* Cabecera de saludo */}
+        {/* Cabecera editorial limpia */}
         <View style={styles.headerBlock}>
           <View style={{ flex: 1 }}>
-            <View style={styles.eyebrowRow}>
-              <Text style={[styles.dateEyebrow, { color: colors.primary }]}>
-                {formatReadableDate(selectedDate).toUpperCase()}
+            <Text style={[styles.mainDateHeading, { color: colors.text }]}>
+              {selectedDate === todayStr ? "Hoy" : formatShortDate(selectedDate)}
+            </Text>
+            <View style={styles.dateSubRow}>
+              <Text style={[styles.dateSubtitle, { color: colors.textMuted }]}>
+                {formatReadableDate(selectedDate)}
               </Text>
               {syncing && (
                 <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
@@ -489,10 +488,6 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 </Text>
               )}
             </View>
-            <Text style={[styles.greetingTitle, { color: colors.text }]}>
-              {getGreeting()}
-              {username ? `, ${username}` : ""}
-            </Text>
           </View>
 
           <View style={styles.topActions}>
@@ -514,10 +509,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
 
             <TouchableOpacity
               onPress={() => onNavigate("habits")}
-              style={[
-                styles.pillBtn,
-                { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-              ]}
+              style={[styles.pillBtn, { backgroundColor: colors.pillBg }]}
             >
               <Text style={[styles.pillBtnText, { color: colors.text }]}>
                 + Hábito
@@ -526,98 +518,74 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
           </View>
         </View>
 
-        {/* Tarjeta 1: Progreso del día */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <View>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>
-                Progreso del día
-              </Text>
-              <Text style={[styles.cardSub, { color: colors.textMuted }]}>
-                Tareas completadas
-              </Text>
-            </View>
-            <View style={[styles.countBadge, { backgroundColor: colors.pillBg }]}>
-              <Text style={[styles.countBadgeText, { color: colors.textSecondary }]}>
-                {completedDayTasks}/{selectedDayTasks.length}
-              </Text>
-            </View>
-          </View>
-
-          {/* Anillo de progreso circular */}
-          <View style={styles.ringWrapper}>
-            <View style={[styles.ringBase, { backgroundColor: colors.pillBg }]}>
-              <View style={styles.ringRightMask}>
-                <View
-                  style={[
-                    styles.ringRotatorRight,
-                    { transform: [{ rotate: `${rightDeg}deg` }] },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.ringFillLeftHalf,
-                      { backgroundColor: colors.primary },
-                    ]}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.ringLeftMask}>
-                <View
-                  style={[
-                    styles.ringRotatorLeft,
-                    { transform: [{ rotate: `${leftDeg}deg` }] },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.ringFillRightHalf,
-                      { backgroundColor: colors.primary },
-                    ]}
-                  />
-                </View>
-              </View>
-
+        {/* Módulo 1: Progreso compacto (deja el calendario visible arriba) */}
+        <View style={[styles.surface, styles.progressStrip, surfaceStyle]}>
+          <View style={[styles.miniRingBase, { backgroundColor: colors.pillBg }]}>
+            <View style={styles.miniRingRightMask}>
               <View
-                pointerEvents="none"
-                style={[styles.ringOuterClip, { borderColor: colors.card }]}
-              />
-
-              <View style={[styles.ringInner, { backgroundColor: colors.card }]}>
-                <Text style={[styles.ringPercent, { color: colors.text }]}>
-                  {clampedPercent}%
-                </Text>
-                <Text style={[styles.ringCaption, { color: colors.textMuted }]}>
-                  {selectedDayTasks.length === 0 ? "Libre" : "completado"}
-                </Text>
+                style={[
+                  styles.miniRingRotatorRight,
+                  { transform: [{ rotate: `${rightDeg}deg` }] },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.miniRingFillLeft,
+                    { backgroundColor: colors.primary },
+                  ]}
+                />
               </View>
+            </View>
+
+            <View style={styles.miniRingLeftMask}>
+              <View
+                style={[
+                  styles.miniRingRotatorLeft,
+                  { transform: [{ rotate: `${leftDeg}deg` }] },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.miniRingFillRight,
+                    { backgroundColor: colors.primary },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={[styles.miniRingInner, { backgroundColor: colors.card }]}>
+              <Text style={[styles.miniRingPct, { color: colors.text }]}>
+                {clampedPercent}%
+              </Text>
             </View>
           </View>
 
-          <Text style={[styles.progressFooterText, { color: colors.textMuted }]}>
-            {selectedDayTasks.length === 0
-              ? "Añade tu primera tarea del día abajo"
-              : clampedPercent === 100
-              ? "¡Objetivo del día completado!"
-              : `Te ${
-                  selectedDayTasks.length - completedDayTasks === 1 ? "queda" : "quedan"
-                } ${selectedDayTasks.length - completedDayTasks} por cerrar`}
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.progressStripTitle, { color: colors.text }]}>
+              {selectedDayTasks.length === 0
+                ? "Sin tareas pendientes"
+                : clampedPercent === 100
+                ? "Todo completado"
+                : `${completedDayTasks} de ${selectedDayTasks.length} completadas`}
+            </Text>
+            <Text style={[styles.progressStripSub, { color: colors.textMuted }]}>
+              {selectedDayTasks.length === 0
+                ? "Toca un día del calendario para planificar"
+                : clampedPercent === 100
+                ? "Objetivo del día cumplido"
+                : `Quedan ${selectedDayTasks.length - completedDayTasks} por cerrar`}
+            </Text>
+          </View>
+
+          <View style={[styles.countPill, { backgroundColor: colors.pillBg }]}>
+            <Text style={[styles.countPillText, { color: colors.textSecondary }]}>
+              {completedDayTasks}/{selectedDayTasks.length}
+            </Text>
+          </View>
         </View>
 
-        {/* Tarjeta 2: Calendario mensual */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
+        {/* Módulo 2: Calendario mensual limpio */}
+        <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.calHeader}>
             <Text style={[styles.calMonthTitle, { color: colors.text }]}>
               {monthLabel}
@@ -627,13 +595,13 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 onPress={() => changeMonth(-1)}
                 style={[styles.calArrowBtn, { backgroundColor: colors.pillBg }]}
               >
-                <Text style={[styles.calArrowText, { color: colors.text }]}>←</Text>
+                <Text style={[styles.calArrowText, { color: colors.text }]}>‹</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => changeMonth(1)}
                 style={[styles.calArrowBtn, { backgroundColor: colors.pillBg }]}
               >
-                <Text style={[styles.calArrowText, { color: colors.text }]}>→</Text>
+                <Text style={[styles.calArrowText, { color: colors.text }]}>›</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -646,7 +614,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
             ))}
           </View>
 
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: 4 }}>
             {calendarWeeks.map((week, wIdx) => (
               <View key={wIdx} style={styles.calWeekRow}>
                 {week.map((dateStr, dIdx) => {
@@ -670,8 +638,6 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                         !isSelected &&
                           isToday && {
                             backgroundColor: colors.primarySoft,
-                            borderWidth: 1,
-                            borderColor: colors.primary,
                           },
                       ]}
                     >
@@ -684,6 +650,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                               : isToday
                               ? colors.primaryText
                               : colors.text,
+                            fontWeight: isSelected || isToday ? "700" : "500",
                           },
                         ]}
                       >
@@ -711,7 +678,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
             ))}
           </View>
 
-          {/* Mini pop-up flotante con el "+" al tocar un día */}
+          {/* Mini burbuja flotante con "+" al tocar un día */}
           {quickAddBubbleDate && (
             <View style={styles.quickBubbleWrap}>
               <TouchableOpacity
@@ -719,16 +686,11 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 onPress={handleOpenFullDayModal}
                 style={[
                   styles.quickBubblePill,
-                  {
-                    backgroundColor: colors.cardSubtle,
-                    borderColor: colors.primary,
-                  },
+                  { backgroundColor: colors.primary },
                 ]}
               >
-                <View style={[styles.quickBubblePlusCircle, { backgroundColor: colors.primary }]}>
-                  <Text style={styles.quickBubblePlusIcon}>+</Text>
-                </View>
-                <Text style={[styles.quickBubbleLabel, { color: colors.text }]}>
+                <Text style={styles.quickBubblePlusIcon}>+</Text>
+                <Text style={styles.quickBubbleLabel}>
                   {quickAddBubbleDate === todayStr
                     ? "Hoy"
                     : formatShortDate(quickAddBubbleDate)}
@@ -736,42 +698,17 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
               </TouchableOpacity>
             </View>
           )}
-
-          <View style={[styles.calLegend, { borderTopColor: colors.borderSubtle }]}>
-            <View style={styles.legendItem}>
-              <View style={[styles.calDot, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.legendText, { color: colors.textMuted }]}>
-                Con tareas
-              </Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.calDot, { backgroundColor: colors.emerald }]} />
-              <Text style={[styles.legendText, { color: colors.textMuted }]}>
-                Completadas
-              </Text>
-            </View>
-          </View>
         </View>
 
-        {/* Tarjeta 3: Agenda del día */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <View>
-              <Text style={[styles.sectionHeading, { color: colors.text }]}>
-                Agenda del día
-              </Text>
-              <Text style={[styles.cardSub, { color: colors.textMuted }]}>
-                {selectedDate}
-              </Text>
-            </View>
+        {/* Módulo 3: Agenda del día */}
+        <View style={[styles.surface, surfaceStyle]}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Agenda
+            </Text>
             <TouchableOpacity onPress={() => onNavigate("tasks")}>
               <Text style={[styles.linkText, { color: colors.primary }]}>
-                Ver todas →
+                Ver todas
               </Text>
             </TouchableOpacity>
           </View>
@@ -783,11 +720,10 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 {
                   flex: 1,
                   backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
                   color: colors.text,
                 },
               ]}
-              placeholder="¿Qué quieres lograr hoy?"
+              placeholder="Nueva tarea..."
               placeholderTextColor={colors.textMuted}
               value={newTask}
               onChangeText={setNewTask}
@@ -795,11 +731,11 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
             />
             <TouchableOpacity
               onPress={handleAddTask}
-              disabled={addingTask}
+              disabled={addingTask || !newTask.trim()}
               style={[
                 styles.primaryBtn,
                 { backgroundColor: colors.primary },
-                addingTask && styles.disabled,
+                (addingTask || !newTask.trim()) && styles.disabled,
               ]}
             >
               <Text style={styles.primaryBtnText}>
@@ -809,29 +745,19 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
           </View>
 
           {selectedDayTasks.length === 0 ? (
-            <View
-              style={[
-                styles.emptyDashedBox,
-                { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>
-                Día despejado
-              </Text>
-              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                No tienes tareas programadas para esta fecha.
-              </Text>
-            </View>
+            <Text style={[styles.quietEmptyText, { color: colors.textMuted }]}>
+              Día libre. No hay tareas para esta fecha.
+            </Text>
           ) : (
-            <View style={{ gap: 8 }}>
-              {selectedDayTasks.map((task) => (
+            <View>
+              {selectedDayTasks.map((task, idx) => (
                 <View
                   key={task.id}
                   style={[
-                    styles.taskItemRow,
-                    {
-                      backgroundColor: colors.cardSubtle,
-                      borderColor: colors.borderSubtle,
+                    styles.listRow,
+                    idx < selectedDayTasks.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.borderSubtle,
                     },
                   ]}
                 >
@@ -841,10 +767,10 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                   >
                     <View
                       style={[
-                        styles.checkboxCircle,
+                        styles.thingsCheckbox,
                         task.completed
                           ? { backgroundColor: colors.primary, borderColor: colors.primary }
-                          : { backgroundColor: colors.card, borderColor: colors.border },
+                          : { borderColor: colors.textMuted },
                       ]}
                     >
                       {task.completed && <Text style={styles.checkMark}>✓</Text>}
@@ -872,38 +798,26 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
           )}
         </View>
 
-        {/* Tarjeta 4: Hábitos de hoy */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <Text style={[styles.sectionHeading, { color: colors.text }]}>
-              Hábitos de hoy
+        {/* Módulo 4: Hábitos de hoy */}
+        <View style={[styles.surface, surfaceStyle]}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Hábitos
             </Text>
             <TouchableOpacity onPress={() => onNavigate("habits")}>
               <Text style={[styles.linkText, { color: colors.primary }]}>
-                Ver mes →
+                Ver mes
               </Text>
             </TouchableOpacity>
           </View>
 
           {habits.length === 0 ? (
-            <View
-              style={[
-                styles.emptyDashedBox,
-                { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                Crea tus hábitos en la pestaña Hábitos.
-              </Text>
-            </View>
+            <Text style={[styles.quietEmptyText, { color: colors.textMuted }]}>
+              Crea tus hábitos en la pestaña Hábitos.
+            </Text>
           ) : (
-            <View style={{ gap: 10 }}>
-              {habits.map((habit) => {
+            <View>
+              {habits.map((habit, idx) => {
                 const weekly = isWeeklyHabit(habit);
                 const quantifiable = isQuantifiableHabit(habit);
                 const val = habit.logs?.[todayStr] || 0;
@@ -912,47 +826,39 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                   ? Math.min(100, Math.round((weeklyCount / Math.max(1, habit.goal)) * 100))
                   : Math.min(100, Math.round((val / Math.max(1, habit.goal)) * 100));
                 const streak = getDailyStreak(habit, todayStr);
+                const done = pct >= 100;
 
                 return (
                   <View
                     key={habit.id}
                     style={[
-                      styles.habitMiniCard,
-                      {
-                        backgroundColor: colors.cardSubtle,
-                        borderColor: colors.borderSubtle,
+                      styles.habitRow,
+                      idx < habits.length - 1 && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: colors.borderSubtle,
                       },
                     ]}
                   >
-                    <View style={styles.habitMiniTop}>
-                      <View style={{ flex: 1, marginRight: 8 }}>
+                    <View style={styles.habitTopLine}>
+                      <View style={{ flex: 1, marginRight: 10 }}>
                         <View style={styles.habitNameRow}>
                           <Text
-                            style={[styles.habitMiniTitle, { color: colors.text }]}
+                            style={[styles.habitTitle, { color: colors.text }]}
                             numberOfLines={1}
                           >
                             {habit.name}
                           </Text>
                           {streak > 0 && (
-                            <View
-                              style={[
-                                styles.streakPill,
-                                { backgroundColor: colors.amberSoft },
-                              ]}
-                            >
-                              <Text
-                                style={[styles.streakText, { color: colors.amber }]}
-                              >
-                                🔥 {streak}
-                              </Text>
-                            </View>
+                            <Text style={[styles.streakLabel, { color: colors.amber }]}>
+                              · {streak}d
+                            </Text>
                           )}
                         </View>
-                        <Text style={[styles.habitMiniSub, { color: colors.textMuted }]}>
+                        <Text style={[styles.habitSub, { color: colors.textMuted }]}>
                           {weekly
-                            ? `${weeklyCount} / ${habit.goal} esta semana`
+                            ? `${weeklyCount} de ${habit.goal} esta semana`
                             : quantifiable
-                            ? `${val} / ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""}`
+                            ? `${val} de ${habit.goal}${habit.unit ? ` ${habit.unit}` : ""}`
                             : val > 0
                             ? "Completado hoy"
                             : "Pendiente hoy"}
@@ -964,27 +870,30 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                         style={[
                           styles.habitActionBtn,
                           {
-                            backgroundColor:
-                              pct >= 100 ? colors.emerald : colors.primary,
+                            backgroundColor: done
+                              ? colors.emeraldSoft
+                              : colors.primarySoft,
                           },
                         ]}
                       >
-                        <Text style={styles.habitActionText}>
-                          {quantifiable ? "+1" : val > 0 ? "✓" : "Marcar"}
+                        <Text
+                          style={[
+                            styles.habitActionText,
+                            { color: done ? colors.emerald : colors.primaryText },
+                          ]}
+                        >
+                          {quantifiable ? "+1" : val > 0 ? "✓ Hecho" : "Marcar"}
                         </Text>
                       </TouchableOpacity>
                     </View>
 
-                    <View
-                      style={[styles.miniTrack, { backgroundColor: colors.pillBg }]}
-                    >
+                    <View style={[styles.slimTrack, { backgroundColor: colors.pillBg }]}>
                       <View
                         style={[
-                          styles.miniFill,
+                          styles.slimFill,
                           {
                             width: `${pct}%`,
-                            backgroundColor:
-                              pct >= 100 ? colors.emerald : colors.primary,
+                            backgroundColor: done ? colors.emerald : colors.primary,
                           },
                         ]}
                       />
@@ -996,21 +905,16 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
           )}
         </View>
 
-        {/* Tarjeta 5: Notas rápidas */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.cardHeader}>
+        {/* Módulo 5: Notas rápidas */}
+        <View style={[styles.surface, surfaceStyle]}>
+          <View style={styles.sectionHeader}>
             <View style={styles.noteHeaderLeft}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
                 Notas rápidas
               </Text>
               {noteStatus !== "idle" && (
                 <Text style={[styles.syncBadge, { color: colors.textMuted }]}>
-                  {noteStatus === "saving" ? "· Guardando..." : "· Guardado"}
+                  {noteStatus === "saving" ? "· Guardando" : "· Guardado"}
                 </Text>
               )}
             </View>
@@ -1025,7 +929,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
               )}
               <TouchableOpacity onPress={() => onNavigate("notes")}>
                 <Text style={[styles.linkText, { color: colors.primary }]}>
-                  Abrir notas →
+                  Abrir notas
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1036,11 +940,10 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
               styles.quickTextarea,
               {
                 backgroundColor: colors.inputBg,
-                borderColor: colors.border,
                 color: colors.text,
               },
             ]}
-            placeholder="Apunta una idea rápida antes de que se escape..."
+            placeholder="Apunta una idea rápida..."
             placeholderTextColor={colors.textMuted}
             multiline
             value={quickNote}
@@ -1068,17 +971,19 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
           <View
             style={[
               styles.modalCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
+              {
+                backgroundColor: colors.card,
+                borderColor: darkMode ? colors.borderSubtle : "transparent",
+              },
             ]}
           >
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.modalEyebrow, { color: colors.primary }]}>
-                  {selectedDate === todayStr ? "HOY · " : ""}
-                  {selectedDate}
-                </Text>
                 <Text style={[styles.modalTitle, { color: colors.text }]}>
                   {formatReadableDate(selectedDate)}
+                </Text>
+                <Text style={[styles.modalSubDate, { color: colors.textMuted }]}>
+                  {selectedDate === todayStr ? `Hoy · ${selectedDate}` : selectedDate}
                 </Text>
               </View>
 
@@ -1086,7 +991,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 onPress={() => setDayModalVisible(false)}
                 style={[styles.modalCloseBtn, { backgroundColor: colors.pillBg }]}
               >
-                <AppIcon name="x" size={15} color={colors.textSecondary} />
+                <AppIcon name="x" size={14} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -1098,10 +1003,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                     onPress={() => handleToggleTask(t.id)}
                     style={[
                       styles.modalMiniTask,
-                      {
-                        backgroundColor: colors.cardSubtle,
-                        borderColor: colors.borderSubtle,
-                      },
+                      { backgroundColor: colors.cardSubtle },
                     ]}
                   >
                     <View
@@ -1109,7 +1011,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                         styles.modalMiniCheck,
                         t.completed
                           ? { backgroundColor: colors.primary, borderColor: colors.primary }
-                          : { backgroundColor: colors.card, borderColor: colors.border },
+                          : { borderColor: colors.textMuted },
                       ]}
                     >
                       {t.completed && <Text style={styles.checkMark}>✓</Text>}
@@ -1139,7 +1041,6 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 styles.modalInput,
                 {
                   backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
                   color: colors.text,
                 },
               ]}
@@ -1157,7 +1058,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 style={[styles.modalCancelBtn, { backgroundColor: colors.pillBg }]}
               >
                 <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>
-                  Cerrar
+                  Cancelar
                 </Text>
               </TouchableOpacity>
 
@@ -1171,7 +1072,7 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
                 ]}
               >
                 <Text style={styles.modalSaveText}>
-                  {addingModalTask ? "Añadiendo..." : "+ Añadir tarea"}
+                  {addingModalTask ? "Añadiendo..." : "Añadir tarea"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1184,36 +1085,36 @@ export default function HomeScreen({ token, username, onNavigate }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingHorizontal: 18,
+    paddingTop: 6,
     paddingBottom: 32,
-    gap: 16,
+    gap: 14,
   },
   headerBlock: {
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
     gap: 10,
+    marginBottom: 2,
   },
-  eyebrowRow: {
+  mainDateHeading: {
+    fontSize: 28,
+    fontWeight: "700",
+    letterSpacing: -0.7,
+    textTransform: "capitalize",
+  },
+  dateSubRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    marginTop: 2,
   },
-  dateEyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.7,
+  dateSubtitle: {
+    fontSize: 13,
+    textTransform: "capitalize",
   },
   syncingTag: {
-    fontSize: 10,
-    fontWeight: "500",
-  },
-  greetingTitle: {
-    fontSize: 24,
-    fontWeight: "700",
-    letterSpacing: -0.5,
-    marginTop: 2,
+    fontSize: 11,
   },
   topActions: {
     flexDirection: "row",
@@ -1222,135 +1123,111 @@ const styles = StyleSheet.create({
   },
   pillBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
   },
   pillBtnText: {
     fontSize: 12,
     fontWeight: "600",
   },
-  card: {
-    borderRadius: 28,
+  surface: {
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 18,
+    padding: 16,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
-  cardHeader: {
+  progressStrip: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
+    gap: 14,
+    paddingVertical: 14,
   },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    letterSpacing: -0.2,
+  miniRingBase: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    position: "relative",
   },
-  sectionHeading: {
-    fontSize: 16,
-    fontWeight: "700",
-    letterSpacing: -0.2,
+  miniRingRightMask: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    width: 23,
+    height: 46,
+    overflow: "hidden",
   },
-  cardSub: {
+  miniRingLeftMask: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: 23,
+    height: 46,
+    overflow: "hidden",
+  },
+  miniRingRotatorRight: {
+    position: "absolute",
+    left: -23,
+    top: 0,
+    width: 46,
+    height: 46,
+  },
+  miniRingRotatorLeft: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: 46,
+    height: 46,
+  },
+  miniRingFillLeft: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: 23,
+    height: 46,
+  },
+  miniRingFillRight: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    width: 23,
+    height: 46,
+  },
+  miniRingInner: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  miniRingPct: {
     fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  progressStripTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
+  progressStripSub: {
+    fontSize: 12,
     marginTop: 2,
   },
-  countBadge: {
-    paddingHorizontal: 10,
+  countPill: {
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: 8,
   },
-  countBadgeText: {
+  countPillText: {
     fontSize: 12,
     fontWeight: "600",
-  },
-  ringWrapper: {
-    alignItems: "center",
-    justifyContent: "center",
-    marginVertical: 8,
-  },
-  ringBase: {
-    width: 144,
-    height: 144,
-    borderRadius: 72,
-    alignItems: "center",
-    justifyContent: "center",
-    position: "relative",
-    overflow: "hidden",
-  },
-  ringRightMask: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    width: 72,
-    height: 144,
-    overflow: "hidden",
-  },
-  ringLeftMask: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    width: 72,
-    height: 144,
-    overflow: "hidden",
-  },
-  ringRotatorRight: {
-    position: "absolute",
-    left: -72,
-    top: 0,
-    width: 144,
-    height: 144,
-  },
-  ringRotatorLeft: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    width: 144,
-    height: 144,
-  },
-  ringFillLeftHalf: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    width: 72,
-    height: 144,
-  },
-  ringFillRightHalf: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    width: 72,
-    height: 144,
-  },
-  ringOuterClip: {
-    position: "absolute",
-    top: -33,
-    left: -33,
-    width: 210,
-    height: 210,
-    borderRadius: 105,
-    borderWidth: 33,
-  },
-  ringInner: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ringPercent: {
-    fontSize: 28,
-    fontWeight: "700",
-    letterSpacing: -0.6,
-  },
-  ringCaption: {
-    fontSize: 11,
-    fontWeight: "500",
-    marginTop: 1,
-  },
-  progressFooterText: {
-    fontSize: 12,
-    textAlign: "center",
-    marginTop: 6,
   },
   calHeader: {
     flexDirection: "row",
@@ -1359,8 +1236,9 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   calMonthTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: "700",
+    letterSpacing: -0.3,
     textTransform: "capitalize",
   },
   calArrows: {
@@ -1368,19 +1246,20 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   calArrowBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   calArrowText: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "600",
+    lineHeight: 18,
   },
   weekDaysRow: {
     flexDirection: "row",
-    marginBottom: 8,
+    marginBottom: 6,
   },
   weekDayLabel: {
     flex: 1,
@@ -1394,22 +1273,20 @@ const styles = StyleSheet.create({
   },
   calDayCell: {
     flex: 1,
-    height: 38,
-    borderRadius: 12,
+    height: 36,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
   calDayNum: {
-    fontSize: 12,
-    fontWeight: "600",
+    fontSize: 13,
   },
   calDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    marginTop: 3,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 2,
   },
-  // Mini burbuja "+" al tocar un día
   quickBubbleWrap: {
     alignItems: "center",
     marginTop: 12,
@@ -1417,71 +1294,52 @@ const styles = StyleSheet.create({
   quickBubblePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingLeft: 5,
-    paddingRight: 13,
-    paddingVertical: 5,
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 999,
-    borderWidth: 1.5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  quickBubblePlusCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
   },
   quickBubblePlusIcon: {
     color: "#FFFFFF",
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "700",
-    lineHeight: 18,
+    lineHeight: 17,
   },
   quickBubbleLabel: {
+    color: "#FFFFFF",
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "600",
     textTransform: "capitalize",
   },
-  calLegend: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 16,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-  },
-  legendItem: {
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "space-between",
+    marginBottom: 12,
   },
-  legendText: {
-    fontSize: 11,
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: -0.3,
   },
   linkText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
   },
   inlineForm: {
     flexDirection: "row",
     gap: 8,
-    marginBottom: 12,
+    marginBottom: 8,
   },
   input: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    borderRadius: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
     fontSize: 14,
   },
   primaryBtn: {
-    paddingHorizontal: 16,
-    borderRadius: 16,
+    paddingHorizontal: 15,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1491,50 +1349,36 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   disabled: {
-    opacity: 0.6,
+    opacity: 0.45,
   },
-  emptyDashedBox: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    paddingVertical: 22,
-    paddingHorizontal: 14,
-    alignItems: "center",
-  },
-  emptyTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  emptySub: {
-    fontSize: 12,
+  quietEmptyText: {
+    fontSize: 13,
+    paddingVertical: 12,
     textAlign: "center",
-    marginTop: 3,
   },
-  taskItemRow: {
+  listRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
+    paddingVertical: 11,
   },
   taskToggleArea: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 11,
   },
-  checkboxCircle: {
-    width: 21,
-    height: 21,
-    borderRadius: 11,
-    borderWidth: 1.5,
+  thingsCheckbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.75,
     alignItems: "center",
     justifyContent: "center",
   },
   checkMark: {
     color: "#FFFFFF",
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "800",
   },
   taskTitleText: {
@@ -1551,12 +1395,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  habitMiniCard: {
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
+  habitRow: {
+    paddingVertical: 11,
   },
-  habitMiniTop: {
+  habitTopLine: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1565,44 +1407,38 @@ const styles = StyleSheet.create({
   habitNameRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 5,
   },
-  habitMiniTitle: {
+  habitTitle: {
     fontSize: 14,
     fontWeight: "600",
     flexShrink: 1,
   },
-  streakPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  streakText: {
-    fontSize: 10,
+  streakLabel: {
+    fontSize: 12,
     fontWeight: "700",
   },
-  habitMiniSub: {
-    fontSize: 11,
-    marginTop: 2,
+  habitSub: {
+    fontSize: 12,
+    marginTop: 1,
   },
   habitActionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
   habitActionText: {
-    color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "600",
   },
-  miniTrack: {
-    height: 6,
-    borderRadius: 999,
+  slimTrack: {
+    height: 4,
+    borderRadius: 2,
     overflow: "hidden",
   },
-  miniFill: {
+  slimFill: {
     height: "100%",
-    borderRadius: 999,
+    borderRadius: 2,
   },
   noteHeaderLeft: {
     flexDirection: "row",
@@ -1618,32 +1454,31 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   clearText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "500",
   },
   quickTextarea: {
-    borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 12,
     padding: 12,
-    minHeight: 96,
+    minHeight: 88,
     textAlignVertical: "top",
     fontSize: 14,
+    lineHeight: 20,
   },
-  // Estilos del pop-up completo
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(9, 9, 11, 0.55)",
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
     justifyContent: "center",
     paddingHorizontal: 20,
   },
   modalCard: {
-    borderRadius: 26,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 18,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
     elevation: 8,
   },
   modalHeader: {
@@ -1653,21 +1488,20 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 14,
   },
-  modalEyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-  },
   modalTitle: {
     fontSize: 17,
     fontWeight: "700",
+    letterSpacing: -0.3,
     textTransform: "capitalize",
+  },
+  modalSubDate: {
+    fontSize: 12,
     marginTop: 2,
   },
   modalCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1678,16 +1512,15 @@ const styles = StyleSheet.create({
   modalMiniTask: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 9,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 10,
   },
   modalMiniCheck: {
     width: 18,
     height: 18,
-    borderRadius: 9,
+    borderRadius: 5,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
@@ -1702,9 +1535,8 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   modalInput: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 14,
+    borderRadius: 11,
+    paddingHorizontal: 13,
     paddingVertical: 12,
     fontSize: 14,
     marginBottom: 14,
@@ -1715,8 +1547,8 @@ const styles = StyleSheet.create({
   },
   modalCancelBtn: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: 14,
+    paddingVertical: 11,
+    borderRadius: 11,
     alignItems: "center",
   },
   modalCancelText: {
@@ -1725,8 +1557,8 @@ const styles = StyleSheet.create({
   },
   modalSaveBtn: {
     flex: 1.4,
-    paddingVertical: 12,
-    borderRadius: 14,
+    paddingVertical: 11,
+    borderRadius: 11,
     alignItems: "center",
   },
   modalSaveText: {

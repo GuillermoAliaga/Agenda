@@ -51,7 +51,7 @@ function normalizeTaskList(raw: unknown, fallbackDate: string): TaskItem[] {
 }
 
 export default function TasksScreen({ token }: Props) {
-  const { colors } = useTheme();
+  const { darkMode, colors } = useTheme();
   const todayStr = formatDate(new Date());
 
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -78,12 +78,16 @@ export default function TasksScreen({ token }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [addingTask, setAddingTask] = useState(false);
 
+  const surfaceStyle = {
+    backgroundColor: colors.card,
+    borderColor: darkMode ? colors.borderSubtle : "transparent",
+  };
+
   const loadTasks = useCallback(
     async (isRefresh = false) => {
       if (isRefresh) setRefreshing(true);
       else setSyncing(true);
 
-      // 1. Pintar caché local de inmediato (memoria o disco)
       const cached = await getCached<unknown>(`tasks_${monthKey}`);
       if (Array.isArray(cached)) {
         setTasks(normalizeTaskList(cached, todayStr));
@@ -91,7 +95,6 @@ export default function TasksScreen({ token }: Props) {
         setTasks([]);
       }
 
-      // 2. Sincronizar con el servidor en segundo plano
       try {
         const data = await apiRequest(
           `/tasks?month=${encodeURIComponent(monthKey)}`,
@@ -134,7 +137,7 @@ export default function TasksScreen({ token }: Props) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
       Alert.alert(
         "Fecha inválida",
-        "Usa el formato AAAA-MM-DD (por ejemplo, 2026-12-02)."
+        "Usa el formato AAAA-MM-DD (por ejemplo, 2026-12-03)."
       );
       return;
     }
@@ -259,7 +262,7 @@ export default function TasksScreen({ token }: Props) {
     ["todas", "Todas"],
     ["hoy", "Hoy"],
     ["pendientes", "Pendientes"],
-    ["completadas", "Completadas"],
+    ["completadas", "Hechas"],
   ];
 
   return (
@@ -277,127 +280,88 @@ export default function TasksScreen({ token }: Props) {
       {/* Cabecera + Selector de mes */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <View style={styles.eyebrowRow}>
-            <Text style={[styles.eyebrow, { color: colors.primary }]}>
-              ORGANIZACIÓN MENSUAL
-            </Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.heading, { color: colors.text }]}>Tareas</Text>
             {syncing && (
               <Text style={[styles.syncingTag, { color: colors.textMuted }]}>
                 · Sincronizando
               </Text>
             )}
           </View>
-          <Text style={[styles.heading, { color: colors.text }]}>Tareas</Text>
         </View>
 
         <View
           style={[
             styles.monthSwitcher,
-            { backgroundColor: colors.card, borderColor: colors.border },
+            {
+              backgroundColor: colors.card,
+              borderColor: darkMode ? colors.borderSubtle : "transparent",
+            },
           ]}
         >
           <TouchableOpacity onPress={() => changeMonth(-1)} style={styles.monthArrowBtn}>
-            <Text style={[styles.monthArrowText, { color: colors.text }]}>←</Text>
+            <Text style={[styles.monthArrowText, { color: colors.text }]}>‹</Text>
           </TouchableOpacity>
           <Text style={[styles.monthText, { color: colors.text }]}>{monthLabel}</Text>
           <TouchableOpacity onPress={() => changeMonth(1)} style={styles.monthArrowBtn}>
-            <Text style={[styles.monthArrowText, { color: colors.text }]}>→</Text>
+            <Text style={[styles.monthArrowText, { color: colors.text }]}>›</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* 3 Tarjetas de resumen */}
-      <View style={styles.statsGrid}>
-        <View style={styles.statsTopRow}>
-          <View
-            style={[
-              styles.statCardHalf,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-              Pendientes este mes
+      {/* Resumen compacto en una sola superficie */}
+      <View style={[styles.surface, styles.metricsCard, surfaceStyle]}>
+        <View style={styles.metricsRow}>
+          <View style={styles.metricBlock}>
+            <Text style={[styles.metricNum, { color: colors.text }]}>
+              {pendingTasksCount}
             </Text>
-            <View style={styles.statBottom}>
-              <Text style={[styles.statValue, { color: colors.text }]}>
-                {pendingTasksCount}
-              </Text>
-              <View style={[styles.badgePill, { backgroundColor: colors.amberSoft }]}>
-                <Text style={[styles.badgePillText, { color: colors.amber }]}>
-                  Por hacer
-                </Text>
-              </View>
-            </View>
+            <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+              Pendientes
+            </Text>
           </View>
 
-          <View
-            style={[
-              styles.statCardHalf,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>
+          <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
+
+          <View style={styles.metricBlock}>
+            <Text style={[styles.metricNum, { color: colors.emerald }]}>
+              {completedMonthTasks}
+            </Text>
+            <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
               Completadas
             </Text>
-            <View style={styles.statBottom}>
-              <Text style={[styles.statValue, { color: colors.text }]}>
-                {completedMonthTasks}
-              </Text>
-              <View style={[styles.badgePill, { backgroundColor: colors.emeraldSoft }]}>
-                <Text style={[styles.badgePillText, { color: colors.emerald }]}>
-                  Listas
-                </Text>
-              </View>
-            </View>
+          </View>
+
+          <View style={[styles.metricDivider, { backgroundColor: colors.borderSubtle }]} />
+
+          <View style={styles.metricBlock}>
+            <Text style={[styles.metricNum, { color: colors.primary }]}>
+              {monthTaskPercent}%
+            </Text>
+            <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+              Completado
+            </Text>
           </View>
         </View>
 
-        <View
-          style={[
-            styles.statCardFull,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.efficiencyHeader}>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-              Eficiencia mensual
-            </Text>
-            <Text style={[styles.efficiencyPct, { color: colors.primary }]}>
-              {monthTaskPercent}%
-            </Text>
-          </View>
-          <View style={[styles.progressTrack, { backgroundColor: colors.pillBg }]}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${monthTaskPercent}%`, backgroundColor: colors.primary },
-              ]}
-            />
-          </View>
-          <Text style={[styles.efficiencySub, { color: colors.textMuted }]}>
-            {completedMonthTasks} de {tasks.length} tareas cerradas
-          </Text>
+        <View style={[styles.progressTrack, { backgroundColor: colors.pillBg }]}>
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${monthTaskPercent}%`, backgroundColor: colors.primary },
+            ]}
+          />
         </View>
       </View>
 
-      {/* Tarjeta principal de creación, filtros y lista */}
-      <View
-        style={[
-          styles.mainCard,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        {/* Formulario añadir tarea */}
+      {/* Formulario añadir tarea */}
+      <View style={[styles.surface, styles.formCard, surfaceStyle]}>
         <TextInput
           style={[
             styles.input,
-            {
-              backgroundColor: colors.inputBg,
-              borderColor: colors.border,
-              color: colors.text,
-            },
+            { backgroundColor: colors.inputBg, color: colors.text },
           ]}
-          placeholder="Añadir nueva tarea..."
+          placeholder="Nueva tarea..."
           placeholderTextColor={colors.textMuted}
           value={newTask}
           onChangeText={setNewTask}
@@ -409,11 +373,7 @@ export default function TasksScreen({ token }: Props) {
             style={[
               styles.input,
               styles.dateInput,
-              {
-                backgroundColor: colors.inputBg,
-                borderColor: colors.border,
-                color: colors.text,
-              },
+              { backgroundColor: colors.inputBg, color: colors.text },
             ]}
             placeholder="AAAA-MM-DD"
             placeholderTextColor={colors.textMuted}
@@ -422,86 +382,71 @@ export default function TasksScreen({ token }: Props) {
           />
           <TouchableOpacity
             onPress={handleAddTask}
-            disabled={addingTask}
+            disabled={addingTask || !newTask.trim()}
             style={[
               styles.primaryBtn,
               { backgroundColor: colors.primary },
-              addingTask && styles.disabled,
+              (addingTask || !newTask.trim()) && styles.disabled,
             ]}
           >
             <Text style={styles.primaryBtnText}>
-              {addingTask ? "Añadiendo..." : "+ Añadir tarea"}
+              {addingTask ? "..." : "+ Añadir"}
             </Text>
           </TouchableOpacity>
         </View>
+      </View>
 
-        {/* Barra de filtros + búsqueda */}
-        <View style={[styles.filtersSection, { borderTopColor: colors.borderSubtle }]}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterPillsRow}
-          >
-            {filterOptions.map(([key, label]) => {
-              const active = taskFilter === key;
-              return (
-                <TouchableOpacity
-                  key={key}
-                  onPress={() => setTaskFilter(key)}
+      {/* Control segmentado estilo iOS + buscador + lista agrupada */}
+      <View style={[styles.surface, surfaceStyle]}>
+        <View style={[styles.segmentedControl, { backgroundColor: colors.pillBg }]}>
+          {filterOptions.map(([key, label]) => {
+            const active = taskFilter === key;
+            return (
+              <TouchableOpacity
+                key={key}
+                onPress={() => setTaskFilter(key)}
+                style={[
+                  styles.segmentItem,
+                  active && [
+                    styles.segmentItemActive,
+                    { backgroundColor: colors.card },
+                  ],
+                ]}
+              >
+                <Text
                   style={[
-                    styles.filterPill,
+                    styles.segmentLabel,
                     {
-                      backgroundColor: active ? colors.text : colors.pillBg,
+                      color: active ? colors.text : colors.textMuted,
+                      fontWeight: active ? "600" : "500",
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      { color: active ? colors.card : colors.textSecondary },
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          <TextInput
-            style={[
-              styles.searchInput,
-              {
-                backgroundColor: colors.inputBg,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
-            placeholder="Buscar tarea..."
-            placeholderTextColor={colors.textMuted}
-            value={taskSearch}
-            onChangeText={setTaskSearch}
-          />
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        {/* Listado de tareas */}
+        <TextInput
+          style={[
+            styles.searchInput,
+            { backgroundColor: colors.inputBg, color: colors.text },
+          ]}
+          placeholder="Buscar tarea..."
+          placeholderTextColor={colors.textMuted}
+          value={taskSearch}
+          onChangeText={setTaskSearch}
+        />
+
         {filteredTasks.length === 0 ? (
-          <View
-            style={[
-              styles.emptyDashedBox,
-              { backgroundColor: colors.cardSubtle, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.emptyTitle, { color: colors.textSecondary }]}>
-              No hay tareas en esta vista
-            </Text>
-            <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-              Cambia de filtro o añade una tarea arriba.
-            </Text>
-          </View>
+          <Text style={[styles.quietEmptyText, { color: colors.textMuted }]}>
+            No hay tareas en esta vista.
+          </Text>
         ) : (
-          <View style={{ gap: 10 }}>
-            {filteredTasks.map((task) => {
+          <View>
+            {filteredTasks.map((task, idx) => {
               const isToday = task.due_date === todayStr;
               const isOverdue = !task.completed && task.due_date < todayStr;
 
@@ -509,14 +454,12 @@ export default function TasksScreen({ token }: Props) {
                 <View
                   key={task.id}
                   style={[
-                    styles.taskCardRow,
-                    {
-                      backgroundColor: colors.cardSubtle,
-                      borderColor: task.completed
-                        ? colors.borderSubtle
-                        : colors.border,
-                      opacity: task.completed ? 0.72 : 1,
+                    styles.taskRow,
+                    idx < filteredTasks.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.borderSubtle,
                     },
+                    { opacity: task.completed ? 0.65 : 1 },
                   ]}
                 >
                   <TouchableOpacity
@@ -525,16 +468,13 @@ export default function TasksScreen({ token }: Props) {
                   >
                     <View
                       style={[
-                        styles.checkboxCircle,
+                        styles.thingsCheckbox,
                         task.completed
                           ? {
                               backgroundColor: colors.primary,
                               borderColor: colors.primary,
                             }
-                          : {
-                              backgroundColor: colors.card,
-                              borderColor: colors.border,
-                            },
+                          : { borderColor: colors.textMuted },
                       ]}
                     >
                       {task.completed && <Text style={styles.checkMark}>✓</Text>}
@@ -551,37 +491,20 @@ export default function TasksScreen({ token }: Props) {
                   </TouchableOpacity>
 
                   <View style={styles.taskRightArea}>
-                    <View
+                    <Text
                       style={[
-                        styles.dateBadge,
+                        styles.dateTagText,
                         {
-                          backgroundColor: isOverdue
-                            ? colors.dangerSoft
+                          color: isOverdue
+                            ? colors.danger
                             : isToday
-                            ? colors.primarySoft
-                            : colors.pillBg,
+                            ? colors.primary
+                            : colors.textMuted,
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.dateBadgeText,
-                          {
-                            color: isOverdue
-                              ? colors.danger
-                              : isToday
-                              ? colors.primaryText
-                              : colors.textMuted,
-                          },
-                        ]}
-                      >
-                        {isToday
-                          ? "Hoy"
-                          : isOverdue
-                          ? `Vencida · ${task.due_date}`
-                          : task.due_date}
-                      </Text>
-                    </View>
+                      {isToday ? "Hoy" : task.due_date.slice(5)}
+                    </Text>
 
                     <TouchableOpacity
                       onPress={() => handleDeleteTask(task.id)}
@@ -602,135 +525,108 @@ export default function TasksScreen({ token }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingHorizontal: 18,
+    paddingTop: 6,
     paddingBottom: 32,
-    gap: 16,
+    gap: 14,
   },
   headerRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
   },
-  eyebrowRow: {
+  titleRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "baseline",
     gap: 6,
   },
-  eyebrow: {
-    fontSize: 11,
+  heading: {
+    fontSize: 28,
     fontWeight: "700",
-    letterSpacing: 0.8,
+    letterSpacing: -0.7,
   },
   syncingTag: {
-    fontSize: 10,
-    fontWeight: "500",
-  },
-  heading: {
-    fontSize: 26,
-    fontWeight: "700",
-    letterSpacing: -0.5,
-    marginTop: 2,
+    fontSize: 11,
   },
   monthSwitcher: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 4,
+    borderRadius: 11,
+    padding: 3,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
   },
   monthArrowBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   monthArrowText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "600",
+    lineHeight: 18,
   },
   monthText: {
     fontSize: 12,
     fontWeight: "600",
     textTransform: "capitalize",
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
   },
-  statsGrid: {
-    gap: 10,
-  },
-  statsTopRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  statCardHalf: {
-    flex: 1,
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 15,
-  },
-  statCardFull: {
-    borderRadius: 24,
+  surface: {
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
-  statLabel: {
-    fontSize: 12,
-    fontWeight: "500",
+  metricsCard: {
+    gap: 12,
+    paddingVertical: 14,
   },
-  statBottom: {
+  metricsRow: {
     flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    marginTop: 8,
+    alignItems: "center",
   },
-  statValue: {
-    fontSize: 26,
+  metricBlock: {
+    flex: 1,
+    alignItems: "center",
+  },
+  metricNum: {
+    fontSize: 21,
     fontWeight: "700",
     letterSpacing: -0.5,
   },
-  badgePill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
+  metricLabel: {
+    fontSize: 11,
+    marginTop: 2,
   },
-  badgePillText: {
-    fontSize: 10,
-    fontWeight: "600",
-  },
-  efficiencyHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  efficiencyPct: {
-    fontSize: 14,
-    fontWeight: "700",
+  metricDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
   },
   progressTrack: {
-    height: 9,
-    borderRadius: 999,
+    height: 4,
+    borderRadius: 2,
     overflow: "hidden",
-    marginTop: 10,
   },
   progressFill: {
     height: "100%",
-    borderRadius: 999,
+    borderRadius: 2,
   },
-  efficiencySub: {
-    fontSize: 11,
-    marginTop: 8,
-  },
-  mainCard: {
-    borderRadius: 28,
-    borderWidth: 1,
-    padding: 16,
-    gap: 10,
+  formCard: {
+    gap: 8,
   },
   input: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 14,
+    borderRadius: 11,
+    paddingHorizontal: 13,
     paddingVertical: 11,
     fontSize: 14,
   },
@@ -743,7 +639,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     paddingHorizontal: 16,
-    borderRadius: 16,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -753,78 +649,66 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   disabled: {
-    opacity: 0.6,
+    opacity: 0.45,
   },
-  filtersSection: {
-    paddingTop: 12,
-    marginTop: 2,
-    borderTopWidth: 1,
-    gap: 10,
-  },
-  filterPillsRow: {
+  segmentedControl: {
     flexDirection: "row",
-    gap: 6,
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 10,
   },
-  filterPill: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 12,
+  segmentItem: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: "center",
   },
-  filterPillText: {
+  segmentItemActive: {
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentLabel: {
     fontSize: 12,
-    fontWeight: "600",
   },
   searchInput: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 13,
+    borderRadius: 10,
+    paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13,
+    marginBottom: 6,
   },
-  emptyDashedBox: {
-    borderRadius: 20,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    paddingVertical: 28,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    marginTop: 4,
-  },
-  emptyTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  emptySub: {
-    fontSize: 12,
+  quietEmptyText: {
+    fontSize: 13,
+    paddingVertical: 20,
     textAlign: "center",
-    marginTop: 4,
   },
-  taskCardRow: {
+  taskRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: 13,
-    borderRadius: 18,
-    borderWidth: 1,
+    paddingVertical: 12,
     gap: 8,
   },
   taskLeftArea: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 11,
   },
-  checkboxCircle: {
-    width: 21,
-    height: 21,
-    borderRadius: 11,
-    borderWidth: 1.5,
+  thingsCheckbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.75,
     alignItems: "center",
     justifyContent: "center",
   },
   checkMark: {
     color: "#FFFFFF",
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "800",
   },
   taskTitleText: {
@@ -840,18 +724,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
-  dateBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  dateBadgeText: {
-    fontSize: 10,
+  dateTagText: {
+    fontSize: 11,
     fontWeight: "600",
   },
   deleteBtn: {
-    width: 28,
-    height: 28,
+    width: 26,
+    height: 26,
     alignItems: "center",
     justifyContent: "center",
   },

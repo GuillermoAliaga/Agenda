@@ -28,6 +28,44 @@ function getCurrentMonthKey(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function extractUsernameFromJwt(token: string | null): string {
+  if (!token) return "";
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return "";
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+    let binary = "";
+    for (let i = 0; i < padded.length; i += 4) {
+      const c1 = chars.indexOf(padded[i]);
+      const c2 = chars.indexOf(padded[i + 1]);
+      const c3 = chars.indexOf(padded[i + 2]);
+      const c4 = chars.indexOf(padded[i + 3]);
+      if (c1 < 0 || c2 < 0) break;
+      const n = (c1 << 18) | (c2 << 12) | ((c3 > 0 ? c3 : 0) << 6) | (c4 > 0 ? c4 : 0);
+      binary += String.fromCharCode((n >> 16) & 255);
+      if (padded[i + 2] !== "=" && c3 >= 0) binary += String.fromCharCode((n >> 8) & 255);
+      if (padded[i + 3] !== "=" && c4 >= 0) binary += String.fromCharCode(n & 255);
+    }
+    const jsonStr = decodeURIComponent(
+      binary
+        .split("")
+        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+        .join("")
+    );
+    const payload = JSON.parse(jsonStr);
+    const candidate =
+      payload?.username ||
+      payload?.user?.username ||
+      payload?.name ||
+      (typeof payload?.sub === "string" && !/^\d+$/.test(payload.sub) ? payload.sub : "");
+    return typeof candidate === "string" ? candidate.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 function MainApp() {
   const { darkMode, toggleDarkMode, colors } = useTheme();
 
@@ -60,12 +98,21 @@ function MainApp() {
           getToken(),
           getCached<string>("current_user"),
         ]);
-        if (typeof savedUser === "string" && savedUser.trim()) {
-          setCurrentUser(savedUser.trim());
+
+        const resolvedFromStorage =
+          typeof savedUser === "string" && savedUser.trim() ? savedUser.trim() : "";
+        const resolvedFromToken = extractUsernameFromJwt(saved);
+        const finalUser = resolvedFromStorage || resolvedFromToken;
+
+        if (finalUser) {
+          setCurrentUser(finalUser);
+          if (!resolvedFromStorage) {
+            setCached("current_user", finalUser);
+          }
         }
+
         if (saved) {
           setToken(saved);
-          // Precarga silenciosa en paralelo para despertar el servidor de inmediato
           const monthKey = getCurrentMonthKey();
           Promise.all([
             apiRequest(`/tasks?month=${monthKey}`, { method: "GET" }, saved).then((d) =>
@@ -113,7 +160,10 @@ function MainApp() {
         throw new Error("El servidor no devolvió un token válido.");
       }
 
-      const resolvedUser = String(data?.username || cleanUser).trim();
+      const resolvedUser = String(
+        data?.username || extractUsernameFromJwt(receivedToken) || cleanUser
+      ).trim();
+
       await saveToken(receivedToken);
       await setCached("current_user", resolvedUser);
       setToken(receivedToken);
@@ -149,8 +199,8 @@ function MainApp() {
   }
 
   if (token) {
-    const displayName = currentUser.trim();
-    const userInitial = displayName ? displayName.charAt(0).toUpperCase() : "H";
+    const displayName = (currentUser || extractUsernameFromJwt(token)).trim();
+    const userInitial = displayName ? displayName.charAt(0).toUpperCase() : "U";
 
     const navItems: {
       id: TabKey;
@@ -167,28 +217,23 @@ function MainApp() {
       <SafeAreaView style={[styles.appContainer, { backgroundColor: colors.bg }]}>
         <StatusBar style={darkMode ? "light" : "dark"} />
 
+        {/* Barra superior limpia estilo Apple / Things */}
         <View
           style={[
             styles.topBar,
             {
               paddingTop: topInset,
-              backgroundColor: colors.card,
-              borderBottomColor: colors.border,
+              backgroundColor: colors.bg,
             },
           ]}
         >
           <View style={styles.brandRow}>
-            <View style={[styles.logoBadge, { backgroundColor: colors.primary }]}>
-              <Text style={styles.logoText}>{userInitial}</Text>
+            <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
+              <Text style={styles.avatarInitial}>{userInitial}</Text>
             </View>
-            <View>
-              <Text style={[styles.topTitle, { color: colors.text }]}>
-                {displayName ? `Hola, ${displayName}` : "Hola"}
-              </Text>
-              <Text style={[styles.topSubtitle, { color: colors.textMuted }]}>
-                Tu espacio personal
-              </Text>
-            </View>
+            <Text style={[styles.topTitle, { color: colors.text }]} numberOfLines={1}>
+              {displayName ? `Hola, ${displayName}` : "Hola"}
+            </Text>
           </View>
 
           <View style={styles.headerActions}>
@@ -199,17 +244,17 @@ function MainApp() {
             >
               <AppIcon
                 name={darkMode ? "sun" : "moon"}
-                size={17}
-                color={darkMode ? "#FBBF24" : colors.textSecondary}
+                size={16}
+                color={darkMode ? "#F59E0B" : colors.textSecondary}
               />
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={handleLogout}
-              style={[styles.iconBtn, { backgroundColor: colors.dangerSoft }]}
+              style={[styles.iconBtn, { backgroundColor: colors.pillBg }]}
               accessibilityLabel="Cerrar sesión"
             >
-              <AppIcon name="log-out" size={17} color={colors.danger} />
+              <AppIcon name="log-out" size={16} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
         </View>
@@ -218,7 +263,7 @@ function MainApp() {
           <View style={activeTab === "home" ? styles.visibleTab : styles.hiddenTab}>
             <HomeScreen
               token={token}
-              username={currentUser}
+              username={displayName}
               onNavigate={navigateToTab}
             />
           </View>
@@ -242,12 +287,13 @@ function MainApp() {
           )}
         </View>
 
+        {/* Barra inferior minimalista */}
         <View
           style={[
             styles.bottomBar,
             {
               backgroundColor: colors.card,
-              borderTopColor: colors.border,
+              borderTopColor: colors.borderSubtle,
             },
           ]}
         >
@@ -256,21 +302,21 @@ function MainApp() {
             return (
               <TouchableOpacity
                 key={item.id}
-                style={[
-                  styles.bottomTab,
-                  active && { backgroundColor: colors.primarySoft },
-                ]}
+                style={styles.bottomTab}
                 onPress={() => navigateToTab(item.id)}
               >
                 <AppIcon
                   name={item.icon}
-                  size={18}
+                  size={19}
                   color={active ? colors.primary : colors.textMuted}
                 />
                 <Text
                   style={[
                     styles.bottomLabel,
-                    { color: active ? colors.primary : colors.textMuted },
+                    {
+                      color: active ? colors.primary : colors.textMuted,
+                      fontWeight: active ? "600" : "500",
+                    },
                   ]}
                 >
                   {item.label}
@@ -291,84 +337,87 @@ function MainApp() {
         onPress={toggleDarkMode}
         style={[
           styles.floatingThemeBtn,
-          { backgroundColor: colors.card, borderColor: colors.border, top: topInset },
+          { backgroundColor: colors.card, top: topInset },
         ]}
       >
         <AppIcon
           name={darkMode ? "sun" : "moon"}
-          size={18}
-          color={darkMode ? "#FBBF24" : colors.textSecondary}
+          size={17}
+          color={darkMode ? "#F59E0B" : colors.textSecondary}
         />
       </TouchableOpacity>
 
-      <View
-        style={[
-          styles.authCard,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
+      <View style={styles.authWrap}>
         <View style={styles.authHeader}>
           <View style={[styles.authLogoBadge, { backgroundColor: colors.primary }]}>
-            <Text style={styles.authLogoText}>F</Text>
+            <AppIcon name="check-circle" size={22} color="#FFFFFF" />
           </View>
           <Text style={[styles.title, { color: colors.text }]}>FocusFlow</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
             {isRegisterMode
-              ? "Crea una cuenta nueva con tu usuario"
-              : "Inicia sesión con tu nombre de usuario"}
+              ? "Crea tu cuenta personal"
+              : "Inicia sesión para continuar"}
           </Text>
         </View>
 
-        <TextInput
+        <View
           style={[
-            styles.input,
+            styles.authCard,
             {
-              backgroundColor: colors.inputBg,
-              borderColor: colors.border,
-              color: colors.text,
+              backgroundColor: colors.card,
+              borderColor: darkMode ? colors.borderSubtle : "transparent",
             },
           ]}
-          placeholder="Nombre de usuario"
-          placeholderTextColor={colors.textMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          value={username}
-          onChangeText={setUsername}
-        />
-
-        <TextInput
-          style={[
-            styles.input,
-            {
-              backgroundColor: colors.inputBg,
-              borderColor: colors.border,
-              color: colors.text,
-            },
-          ]}
-          placeholder="Contraseña"
-          placeholderTextColor={colors.textMuted}
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
-
-        <TouchableOpacity
-          style={[
-            styles.button,
-            { backgroundColor: colors.primary },
-            loading && styles.buttonDisabled,
-          ]}
-          onPress={handleAuthSubmit}
-          disabled={loading}
         >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>
-              {isRegisterMode ? "Crear cuenta" : "Entrar"}
-            </Text>
-          )}
-        </TouchableOpacity>
+          <TextInput
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.inputBg,
+                color: colors.text,
+              },
+            ]}
+            placeholder="Nombre de usuario"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={username}
+            onChangeText={setUsername}
+          />
+
+          <TextInput
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.inputBg,
+                color: colors.text,
+              },
+            ]}
+            placeholder="Contraseña"
+            placeholderTextColor={colors.textMuted}
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+          />
+
+          <TouchableOpacity
+            style={[
+              styles.button,
+              { backgroundColor: colors.primary },
+              loading && styles.buttonDisabled,
+            ]}
+            onPress={handleAuthSubmit}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.buttonText}>
+                {isRegisterMode ? "Crear cuenta" : "Continuar"}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
 
         <TouchableOpacity
           style={styles.switchModeBtn}
@@ -377,7 +426,7 @@ function MainApp() {
           <Text style={[styles.switchModeText, { color: colors.primary }]}>
             {isRegisterMode
               ? "¿Ya tienes cuenta? Inicia sesión"
-              : "¿No tienes cuenta? Regístrate aquí"}
+              : "¿No tienes cuenta? Regístrate"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -406,35 +455,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
   },
   brandRow: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+    marginRight: 12,
   },
-  logoBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+  avatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  logoText: {
+  avatarInitial: {
     color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "800",
+    fontSize: 14,
+    fontWeight: "700",
   },
   topTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
-    letterSpacing: -0.3,
-  },
-  topSubtitle: {
-    fontSize: 11,
-    marginTop: 1,
+    letterSpacing: -0.35,
+    flexShrink: 1,
   },
   headerActions: {
     flexDirection: "row",
@@ -442,9 +489,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -459,9 +506,8 @@ const styles = StyleSheet.create({
   },
   bottomBar: {
     flexDirection: "row",
-    gap: 6,
-    borderTopWidth: 1,
-    paddingHorizontal: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
     paddingTop: 8,
     paddingBottom: Platform.OS === "ios" ? 22 : 10,
   },
@@ -469,79 +515,74 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 7,
-    borderRadius: 16,
+    paddingVertical: 4,
   },
   bottomLabel: {
     fontSize: 10,
-    fontWeight: "600",
     marginTop: 4,
+    letterSpacing: -0.1,
   },
   container: {
     flex: 1,
     justifyContent: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
   },
   floatingThemeBtn: {
     position: "absolute",
     right: 20,
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    borderWidth: 1,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
   },
-  authCard: {
-    borderRadius: 28,
-    borderWidth: 1,
-    padding: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.04,
-    shadowRadius: 20,
-    elevation: 2,
+  authWrap: {
+    width: "100%",
   },
   authHeader: {
     alignItems: "center",
-    marginBottom: 22,
+    marginBottom: 24,
   },
   authLogoBadge: {
-    width: 46,
-    height: 46,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
-  },
-  authLogoText: {
-    color: "#FFFFFF",
-    fontSize: 20,
-    fontWeight: "800",
+    marginBottom: 14,
   },
   title: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: "700",
-    letterSpacing: -0.4,
+    letterSpacing: -0.6,
     marginBottom: 4,
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 14,
     textAlign: "center",
   },
-  input: {
+  authCard: {
+    borderRadius: 18,
     borderWidth: 1,
-    borderRadius: 16,
+    padding: 20,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+  input: {
+    borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 13,
     fontSize: 15,
     marginBottom: 12,
   },
   button: {
     paddingVertical: 14,
-    borderRadius: 16,
+    borderRadius: 12,
     alignItems: "center",
-    marginTop: 6,
+    marginTop: 4,
   },
   buttonDisabled: {
     opacity: 0.6,
@@ -552,7 +593,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   switchModeBtn: {
-    marginTop: 16,
+    marginTop: 18,
     alignItems: "center",
     paddingVertical: 8,
   },
