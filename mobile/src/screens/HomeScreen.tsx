@@ -14,11 +14,12 @@ import {
   View,
 } from "react-native";
 import { apiRequest } from "../api/client";
-import { getCached, getCachedSync, setCached } from "../cache/store";
+import { getCached, getCachedSync, setCached, subscribeCache } from "../cache/store";
 import { useTheme } from "../theme";
 import AppIcon from "../components/AppIcon";
 
 const WEEKLY_MARKER = "__weekly__";
+const EXAM_PREFIX = "[EXAMEN] ";
 
 type Props = {
   token: string;
@@ -31,6 +32,7 @@ type TaskSummary = {
   title: string;
   due_date: string;
   completed: boolean;
+  isExam: boolean;
 };
 
 type HabitSummary = {
@@ -68,9 +70,25 @@ function formatShortDate(dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number);
   const date = new Date(y, m - 1, d);
   return date.toLocaleDateString("es-ES", {
+    weekday: "short",
     day: "numeric",
     month: "short",
   });
+}
+
+function getRelativeDayLabel(dateStr: string, todayStr: string): string {
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const todayDate = new Date(ty, tm - 1, td);
+  const targetDate = new Date(y, m - 1, d);
+  const diffDays = Math.round(
+    (targetDate.getTime() - todayDate.getTime()) / (1000 * 60 * 60 * 24)
+  );
+
+  if (diffDays === 0) return "Hoy";
+  if (diffDays === 1) return "Mañana";
+  if (diffDays > 1 && diffDays <= 14) return `En ${diffDays} días · ${formatShortDate(dateStr)}`;
+  return formatShortDate(dateStr);
 }
 
 function getCurrentWeekDates(referenceDateStr: string): string[] {
@@ -118,13 +136,46 @@ function getDailyStreak(habit: HabitSummary, todayStr: string): number {
   return streak;
 }
 
+function parseTaskTitle(rawTitle: unknown, explicitExam?: unknown): { title: string; isExam: boolean } {
+  const str = String(rawTitle ?? "").trim();
+  if (/^\[EXAMEN\]\s*/i.test(str)) {
+    return {
+      title: str.replace(/^\[EXAMEN\]\s*/i, "").trim(),
+      isExam: true,
+    };
+  }
+  return {
+    title: str,
+    isExam: Boolean(explicitExam),
+  };
+}
+
+function serializeTaskTitle(title: string, isExam: boolean): string {
+  const clean = title.trim().replace(/^\[EXAMEN\]\s*/i, "");
+  return isExam ? `${EXAM_PREFIX}${clean}` : clean;
+}
+
 function normalizeTaskList(raw: unknown, fallbackDate: string): TaskSummary[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((t: any) => ({
-    id: Number(t.id),
-    title: String(t.title ?? ""),
-    due_date: normalizeDateStr(t.due_date, fallbackDate),
-    completed: Boolean(t.completed),
+  return raw.map((t: any) => {
+    const parsed = parseTaskTitle(t.title, t.isExam);
+    return {
+      id: Number(t.id),
+      title: parsed.title,
+      due_date: normalizeDateStr(t.due_date, fallbackDate),
+      completed: Boolean(t.completed),
+      isExam: parsed.isExam,
+    };
+  });
+}
+
+function toCachedTasksPayload(list: TaskSummary[]) {
+  return list.map((t) => ({
+    id: t.id,
+    title: serializeTaskTitle(t.title, t.isExam),
+    due_date: t.due_date,
+    completed: t.completed,
+    isExam: t.isExam,
   }));
 }
 
@@ -142,9 +193,10 @@ export default function HomeScreen({ token, onNavigate }: Props) {
   // Paso 1: mini burbuja "+" al tocar un día del calendario
   const [quickAddBubbleDate, setQuickAddBubbleDate] = useState<string | null>(null);
 
-  // Paso 2: pop-up completo de agregar tarea al tocar el "+"
+  // Paso 2: pop-up completo al tocar el "+"
   const [dayModalVisible, setDayModalVisible] = useState(false);
   const [modalTaskTitle, setModalTaskTitle] = useState("");
+  const [modalIsExam, setModalIsExam] = useState(false);
   const [addingModalTask, setAddingModalTask] = useState(false);
 
   const year = currentMonth.getFullYear();
@@ -178,6 +230,31 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     backgroundColor: colors.card,
     borderColor: darkMode ? colors.borderSubtle : "transparent",
   };
+
+  // Suscripción en tiempo real a cambios desde Tareas / Hábitos / Notas
+  useEffect(() => {
+    const unsubTasks = subscribeCache<unknown>(`tasks_${monthKey}`, (updated) => {
+      if (Array.isArray(updated)) {
+        setTasks(normalizeTaskList(updated, todayStr));
+      }
+    });
+    const unsubHabits = subscribeCache<unknown>(`habits_${monthKey}`, (updated) => {
+      if (Array.isArray(updated)) {
+        setHabits(updated as HabitSummary[]);
+      }
+    });
+    const unsubNotes = subscribeCache<any>("notes_all", (updated) => {
+      if (typeof updated?.quickNote === "string") {
+        setQuickNote(updated.quickNote);
+      }
+    });
+
+    return () => {
+      unsubTasks();
+      unsubHabits();
+      unsubNotes();
+    };
+  }, [monthKey, todayStr]);
 
   const loadDashboard = useCallback(
     async (isRefresh = false) => {
@@ -220,7 +297,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
         setHabits(normalizedHabits);
         setQuickNote(fetchedQuick);
 
-        setCached(`tasks_${monthKey}`, normalizedTasks);
+        setCached(`tasks_${monthKey}`, toCachedTasksPayload(normalizedTasks));
         setCached(`habits_${monthKey}`, normalizedHabits);
         setCached("notes_all", notesData);
       } catch (err: any) {
@@ -268,33 +345,41 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     }
     setQuickAddBubbleDate(null);
     setModalTaskTitle("");
+    setModalIsExam(false);
     setDayModalVisible(true);
   };
 
-  async function createTaskForDate(rawTitle: string, targetDate: string): Promise<boolean> {
-    const title = rawTitle.trim();
-    if (!title) return false;
+  async function createTaskForDate(
+    rawTitle: string,
+    targetDate: string,
+    isExam = false
+  ): Promise<boolean> {
+    const clean = rawTitle.trim();
+    if (!clean) return false;
 
+    const payloadTitle = serializeTaskTitle(clean, isExam);
     const created = await apiRequest(
       "/tasks",
       {
         method: "POST",
-        body: JSON.stringify({ title, due_date: targetDate }),
+        body: JSON.stringify({ title: payloadTitle, due_date: targetDate }),
       },
       token
     );
 
+    const parsed = parseTaskTitle(created.title ?? payloadTitle, isExam);
     setTasks((prev) => {
-      const next = [
+      const next: TaskSummary[] = [
         ...prev,
         {
           id: Number(created.id),
-          title: String(created.title ?? title),
+          title: parsed.title,
           due_date: normalizeDateStr(created.due_date, targetDate),
           completed: Boolean(created.completed),
+          isExam: parsed.isExam,
         },
       ];
-      setCached(`tasks_${monthKey}`, next);
+      setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
       return next;
     });
     return true;
@@ -304,7 +389,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     if (!newTask.trim() || addingTask) return;
     setAddingTask(true);
     try {
-      const ok = await createTaskForDate(newTask, selectedDate);
+      const ok = await createTaskForDate(newTask, selectedDate, false);
       if (ok) setNewTask("");
     } catch (err: any) {
       Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
@@ -317,13 +402,14 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     if (!modalTaskTitle.trim() || addingModalTask) return;
     setAddingModalTask(true);
     try {
-      const ok = await createTaskForDate(modalTaskTitle, selectedDate);
+      const ok = await createTaskForDate(modalTaskTitle, selectedDate, modalIsExam);
       if (ok) {
         setModalTaskTitle("");
+        setModalIsExam(false);
         setDayModalVisible(false);
       }
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
+      Alert.alert("Error", err?.message || "No se pudo añadir.");
     } finally {
       setAddingModalTask(false);
     }
@@ -337,7 +423,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
       const next = prev.map((t) =>
         t.id === id ? { ...t, completed: !t.completed } : t
       );
-      setCached(`tasks_${monthKey}`, next);
+      setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
       return next;
     });
 
@@ -347,7 +433,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
         const next = prev.map((t) =>
           t.id === id ? { ...t, completed: Boolean(updated.completed) } : t
         );
-        setCached(`tasks_${monthKey}`, next);
+        setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
         return next;
       });
     } catch (err: any) {
@@ -362,12 +448,12 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     const prevTasks = tasks;
     const next = tasks.filter((t) => t.id !== id);
     setTasks(next);
-    setCached(`tasks_${monthKey}`, next);
+    setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
     try {
       await apiRequest(`/tasks/${id}`, { method: "DELETE" }, token);
     } catch (err: any) {
       setTasks(prevTasks);
-      setCached(`tasks_${monthKey}`, prevTasks);
+      setCached(`tasks_${monthKey}`, toCachedTasksPayload(prevTasks));
       Alert.alert("Error", err?.message || "No se pudo eliminar la tarea.");
     }
   }
@@ -426,6 +512,23 @@ export default function HomeScreen({ token, onNavigate }: Props) {
       saveQuickNoteToServer(value);
     }, 500);
   };
+
+  // --- Siguiente tarea y Próximo examen ---
+  const sortedPendingRegular = tasks
+    .filter((t) => !t.completed && !t.isExam)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
+  const nextTask =
+    sortedPendingRegular.find((t) => t.due_date >= todayStr) ||
+    sortedPendingRegular[0] ||
+    null;
+
+  const sortedPendingExams = tasks
+    .filter((t) => !t.completed && t.isExam)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
+  const nextExam =
+    sortedPendingExams.find((t) => t.due_date >= todayStr) ||
+    sortedPendingExams[0] ||
+    null;
 
   // --- Cálculos del progreso y calendario ---
   const selectedDayTasks = tasks.filter((t) => t.due_date === selectedDate);
@@ -518,7 +621,96 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           </View>
         </View>
 
-        {/* Módulo 1: Progreso compacto (deja el calendario visible arriba) */}
+        {/* Tarjeta destacada: Siguiente tarea */}
+        <View style={[styles.surface, styles.highlightCard, surfaceStyle]}>
+          <View style={styles.highlightTopRow}>
+            <Text style={[styles.highlightEyebrow, { color: colors.primary }]}>
+              SIGUIENTE TAREA
+            </Text>
+            {nextTask && (
+              <View style={[styles.dayChipBadge, { backgroundColor: colors.primarySoft }]}>
+                <Text style={[styles.dayChipBadgeText, { color: colors.primaryText }]}>
+                  {getRelativeDayLabel(nextTask.due_date, todayStr)}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {nextTask ? (
+            <View style={styles.highlightMainRow}>
+              <TouchableOpacity
+                onPress={() => handleToggleTask(nextTask.id)}
+                style={[styles.largeCheckbox, { borderColor: colors.primary }]}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[styles.highlightBigTitle, { color: colors.text }]}
+                  numberOfLines={2}
+                >
+                  {nextTask.title}
+                </Text>
+                <Text style={[styles.highlightDateSub, { color: colors.textMuted }]}>
+                  {formatReadableDate(nextTask.due_date)}
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <Text style={[styles.highlightEmpty, { color: colors.textMuted }]}>
+              No tienes tareas pendientes.
+            </Text>
+          )}
+        </View>
+
+        {/* Tarjeta destacada: Próximo examen */}
+        <View
+          style={[
+            styles.surface,
+            styles.highlightCard,
+            {
+              backgroundColor: colors.card,
+              borderColor: nextExam ? colors.exam : darkMode ? colors.borderSubtle : "transparent",
+            },
+          ]}
+        >
+          <View style={styles.highlightTopRow}>
+            <Text style={[styles.highlightEyebrow, { color: colors.exam }]}>
+              PRÓXIMO EXAMEN
+            </Text>
+            {nextExam && (
+              <View style={[styles.dayChipBadge, { backgroundColor: colors.examSoft }]}>
+                <Text style={[styles.dayChipBadgeText, { color: colors.exam }]}>
+                  {getRelativeDayLabel(nextExam.due_date, todayStr)}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {nextExam ? (
+            <View style={styles.highlightMainRow}>
+              <TouchableOpacity
+                onPress={() => handleToggleTask(nextExam.id)}
+                style={[styles.largeCheckbox, { borderColor: colors.exam }]}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[styles.highlightBigTitle, { color: colors.text }]}
+                  numberOfLines={2}
+                >
+                  {nextExam.title}
+                </Text>
+                <Text style={[styles.highlightDateSub, { color: colors.textMuted }]}>
+                  {formatReadableDate(nextExam.due_date)}
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <Text style={[styles.highlightEmpty, { color: colors.textMuted }]}>
+              Ningún examen próximo programado.
+            </Text>
+          )}
+        </View>
+
+        {/* Progreso del día */}
         <View style={[styles.surface, styles.progressStrip, surfaceStyle]}>
           <View style={[styles.miniRingBase, { backgroundColor: colors.pillBg }]}>
             <View style={styles.miniRingRightMask}>
@@ -563,7 +755,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           <View style={{ flex: 1 }}>
             <Text style={[styles.progressStripTitle, { color: colors.text }]}>
               {selectedDayTasks.length === 0
-                ? "Sin tareas pendientes"
+                ? "Día despejado"
                 : clampedPercent === 100
                 ? "Todo completado"
                 : `${completedDayTasks} de ${selectedDayTasks.length} completadas`}
@@ -584,7 +776,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           </View>
         </View>
 
-        {/* Módulo 2: Calendario mensual limpio */}
+        {/* Calendario mensual con color distinto para exámenes */}
         <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.calHeader}>
             <Text style={[styles.calMonthTitle, { color: colors.text }]}>
@@ -624,9 +816,29 @@ export default function HomeScreen({ token, onNavigate }: Props) {
 
                   const dayTasks = tasks.filter((t) => t.due_date === dateStr);
                   const hasTasks = dayTasks.length > 0;
+                  const hasPendingExam = dayTasks.some((t) => t.isExam && !t.completed);
+                  const hasAnyExam = dayTasks.some((t) => t.isExam);
                   const allDone = hasTasks && dayTasks.every((t) => t.completed);
                   const isSelected = dateStr === selectedDate;
                   const isToday = dateStr === todayStr;
+
+                  const cellBg = isSelected
+                    ? hasAnyExam
+                      ? colors.exam
+                      : colors.primary
+                    : hasPendingExam
+                    ? colors.examSoft
+                    : isToday
+                    ? colors.primarySoft
+                    : undefined;
+
+                  const numColor = isSelected
+                    ? "#FFFFFF"
+                    : hasPendingExam
+                    ? colors.exam
+                    : isToday
+                    ? colors.primaryText
+                    : colors.text;
 
                   return (
                     <TouchableOpacity
@@ -634,10 +846,11 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                       onPress={() => handleSelectCalendarDay(dateStr)}
                       style={[
                         styles.calDayCell,
-                        isSelected && { backgroundColor: colors.primary },
+                        cellBg ? { backgroundColor: cellBg } : undefined,
                         !isSelected &&
                           isToday && {
-                            backgroundColor: colors.primarySoft,
+                            borderWidth: 1,
+                            borderColor: hasPendingExam ? colors.exam : colors.primary,
                           },
                       ]}
                     >
@@ -645,12 +858,8 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                         style={[
                           styles.calDayNum,
                           {
-                            color: isSelected
-                              ? "#FFFFFF"
-                              : isToday
-                              ? colors.primaryText
-                              : colors.text,
-                            fontWeight: isSelected || isToday ? "700" : "500",
+                            color: numColor,
+                            fontWeight: isSelected || isToday || hasPendingExam ? "700" : "500",
                           },
                         ]}
                       >
@@ -666,6 +875,8 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                                 ? "#FFFFFF"
                                 : allDone
                                 ? colors.emerald
+                                : hasAnyExam
+                                ? colors.exam
                                 : colors.primary,
                             },
                           ]}
@@ -698,13 +909,29 @@ export default function HomeScreen({ token, onNavigate }: Props) {
               </TouchableOpacity>
             </View>
           )}
+
+          {/* Leyenda discreta */}
+          <View style={[styles.calLegend, { borderTopColor: colors.borderSubtle }]}>
+            <View style={styles.legendItem}>
+              <View style={[styles.calDot, { backgroundColor: colors.primary, marginTop: 0 }]} />
+              <Text style={[styles.legendText, { color: colors.textMuted }]}>Tarea</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.calDot, { backgroundColor: colors.exam, marginTop: 0 }]} />
+              <Text style={[styles.legendText, { color: colors.textMuted }]}>Examen</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.calDot, { backgroundColor: colors.emerald, marginTop: 0 }]} />
+              <Text style={[styles.legendText, { color: colors.textMuted }]}>Hecho</Text>
+            </View>
+          </View>
         </View>
 
-        {/* Módulo 3: Agenda del día */}
+        {/* Agenda del día */}
         <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Agenda
+              Agenda del día
             </Text>
             <TouchableOpacity onPress={() => onNavigate("tasks")}>
               <Text style={[styles.linkText, { color: colors.primary }]}>
@@ -769,8 +996,11 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                       style={[
                         styles.thingsCheckbox,
                         task.completed
-                          ? { backgroundColor: colors.primary, borderColor: colors.primary }
-                          : { borderColor: colors.textMuted },
+                          ? {
+                              backgroundColor: task.isExam ? colors.exam : colors.primary,
+                              borderColor: task.isExam ? colors.exam : colors.primary,
+                            }
+                          : { borderColor: task.isExam ? colors.exam : colors.textMuted },
                       ]}
                     >
                       {task.completed && <Text style={styles.checkMark}>✓</Text>}
@@ -786,6 +1016,14 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                     </Text>
                   </TouchableOpacity>
 
+                  {task.isExam && (
+                    <View style={[styles.examBadge, { backgroundColor: colors.examSoft }]}>
+                      <Text style={[styles.examBadgeText, { color: colors.exam }]}>
+                        Examen
+                      </Text>
+                    </View>
+                  )}
+
                   <TouchableOpacity
                     onPress={() => handleDeleteTask(task.id)}
                     style={styles.smallDeleteBtn}
@@ -798,7 +1036,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           )}
         </View>
 
-        {/* Módulo 4: Hábitos de hoy */}
+        {/* Hábitos de hoy */}
         <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.text }]}>
@@ -905,7 +1143,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           )}
         </View>
 
-        {/* Módulo 5: Notas rápidas */}
+        {/* Notas rápidas */}
         <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.sectionHeader}>
             <View style={styles.noteHeaderLeft}>
@@ -952,7 +1190,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
         </View>
       </ScrollView>
 
-      {/* Pop-up completo de agregar tarea (se abre al pulsar el "+" de la mini burbuja) */}
+      {/* Pop-up completo de agregar tarea o examen (al pulsar el "+" de la mini burbuja) */}
       <Modal
         visible={dayModalVisible}
         transparent
@@ -995,6 +1233,43 @@ export default function HomeScreen({ token, onNavigate }: Props) {
               </TouchableOpacity>
             </View>
 
+            {/* Selector Tarea / Examen */}
+            <View style={[styles.typeToggleRow, { backgroundColor: colors.pillBg }]}>
+              <TouchableOpacity
+                onPress={() => setModalIsExam(false)}
+                style={[
+                  styles.typeToggleBtn,
+                  !modalIsExam && { backgroundColor: colors.card },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.typeToggleText,
+                    { color: !modalIsExam ? colors.text : colors.textMuted },
+                  ]}
+                >
+                  Tarea
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setModalIsExam(true)}
+                style={[
+                  styles.typeToggleBtn,
+                  modalIsExam && { backgroundColor: colors.examSoft },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.typeToggleText,
+                    { color: modalIsExam ? colors.exam : colors.textMuted },
+                  ]}
+                >
+                  Examen
+                </Text>
+              </TouchableOpacity>
+            </View>
+
             {selectedDayTasks.length > 0 && (
               <View style={styles.modalExistingList}>
                 {selectedDayTasks.slice(0, 3).map((t) => (
@@ -1010,8 +1285,11 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                       style={[
                         styles.modalMiniCheck,
                         t.completed
-                          ? { backgroundColor: colors.primary, borderColor: colors.primary }
-                          : { borderColor: colors.textMuted },
+                          ? {
+                              backgroundColor: t.isExam ? colors.exam : colors.primary,
+                              borderColor: t.isExam ? colors.exam : colors.primary,
+                            }
+                          : { borderColor: t.isExam ? colors.exam : colors.textMuted },
                       ]}
                     >
                       {t.completed && <Text style={styles.checkMark}>✓</Text>}
@@ -1026,6 +1304,11 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                     >
                       {t.title}
                     </Text>
+                    {t.isExam && (
+                      <Text style={{ fontSize: 10, fontWeight: "700", color: colors.exam }}>
+                        Examen
+                      </Text>
+                    )}
                   </TouchableOpacity>
                 ))}
                 {selectedDayTasks.length > 3 && (
@@ -1044,7 +1327,11 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                   color: colors.text,
                 },
               ]}
-              placeholder="Nueva tarea para este día..."
+              placeholder={
+                modalIsExam
+                  ? "Asignatura o tema del examen..."
+                  : "Nueva tarea para este día..."
+              }
               placeholderTextColor={colors.textMuted}
               value={modalTaskTitle}
               onChangeText={setModalTaskTitle}
@@ -1067,12 +1354,16 @@ export default function HomeScreen({ token, onNavigate }: Props) {
                 disabled={addingModalTask || !modalTaskTitle.trim()}
                 style={[
                   styles.modalSaveBtn,
-                  { backgroundColor: colors.primary },
+                  { backgroundColor: modalIsExam ? colors.exam : colors.primary },
                   (addingModalTask || !modalTaskTitle.trim()) && styles.disabled,
                 ]}
               >
                 <Text style={styles.modalSaveText}>
-                  {addingModalTask ? "Añadiendo..." : "Añadir tarea"}
+                  {addingModalTask
+                    ? "Añadiendo..."
+                    : modalIsExam
+                    ? "Añadir examen"
+                    : "Añadir tarea"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1139,6 +1430,55 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 1,
+  },
+  highlightCard: {
+    paddingVertical: 15,
+    gap: 10,
+  },
+  highlightTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  highlightEyebrow: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  dayChipBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 7,
+  },
+  dayChipBadgeText: {
+    fontSize: 11,
+    fontWeight: "600",
+    textTransform: "capitalize",
+  },
+  highlightMainRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  largeCheckbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
+  },
+  highlightBigTitle: {
+    fontSize: 19,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+  },
+  highlightDateSub: {
+    fontSize: 12,
+    marginTop: 2,
+    textTransform: "capitalize",
+  },
+  highlightEmpty: {
+    fontSize: 14,
   },
   progressStrip: {
     flexDirection: "row",
@@ -1311,6 +1651,22 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textTransform: "capitalize",
   },
+  calLegend: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 16,
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  legendText: {
+    fontSize: 11,
+  },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1361,6 +1717,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingVertical: 11,
+    gap: 6,
   },
   taskToggleArea: {
     flex: 1,
@@ -1388,6 +1745,15 @@ const styles = StyleSheet.create({
   },
   lineThrough: {
     textDecorationLine: "line-through",
+  },
+  examBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  examBadgeText: {
+    fontSize: 10,
+    fontWeight: "700",
   },
   smallDeleteBtn: {
     width: 28,
@@ -1486,7 +1852,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   modalTitle: {
     fontSize: 17,
@@ -1504,6 +1870,22 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
+  },
+  typeToggleRow: {
+    flexDirection: "row",
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 12,
+  },
+  typeToggleBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  typeToggleText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
   modalExistingList: {
     gap: 6,

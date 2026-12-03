@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { apiRequest } from "../api/client";
-import { getCached, getCachedSync, setCached } from "../cache/store";
+import { getCached, getCachedSync, setCached, subscribeCache } from "../cache/store";
 import { useTheme } from "../theme";
 import AppIcon from "../components/AppIcon";
 
@@ -128,6 +128,14 @@ export default function HabitsScreen({ token }: Props) {
     backgroundColor: colors.card,
     borderColor: darkMode ? colors.borderSubtle : "transparent",
   };
+
+  useEffect(() => {
+    return subscribeCache<unknown>(`habits_${monthKey}`, (updated) => {
+      if (Array.isArray(updated)) {
+        setHabits(normalizeHabits(updated));
+      }
+    });
+  }, [monthKey]);
 
   const loadHabits = useCallback(
     async (isRefresh = false) => {
@@ -296,10 +304,23 @@ export default function HabitsScreen({ token }: Props) {
     }
   }
 
+  // Construcción de calendario mensual dividido por semanas (L - D)
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const monthDates = Array.from({ length: daysInMonth }, (_, i) =>
     formatDate(new Date(year, month, i + 1))
   );
+  const startOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+  const calendarCells: (string | null)[] = [
+    ...Array(startOffset).fill(null),
+    ...monthDates,
+  ];
+  while (calendarCells.length % 7 !== 0) {
+    calendarCells.push(null);
+  }
+  const calendarWeeks: (string | null)[][] = [];
+  for (let i = 0; i < calendarCells.length; i += 7) {
+    calendarWeeks.push(calendarCells.slice(i, i + 7));
+  }
 
   const getWeeklyCount = (habit: HabitItem) =>
     currentWeekDates.reduce((acc, d) => acc + ((habit.logs?.[d] || 0) > 0 ? 1 : 0), 0);
@@ -504,7 +525,7 @@ export default function HabitsScreen({ token }: Props) {
           </Text>
         </View>
       ) : (
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 14 }}>
           {habits.map((habit) => {
             const weekly = isWeeklyHabit(habit);
             const quantifiable = isQuantifiableHabit(habit);
@@ -601,50 +622,84 @@ export default function HabitsScreen({ token }: Props) {
                   />
                 </View>
 
-                {/* Matriz de días del mes */}
-                <View style={styles.monthDotsGrid}>
-                  {monthDates.map((dateStr, idx) => {
-                    const val = habit.logs?.[dateStr] || 0;
-                    const isDone = weekly ? val > 0 : val >= habit.goal;
-                    const isPartial = !isDone && val > 0;
-                    const isToday = dateStr === todayStr;
+                {/* Calendario amplio dividido por semanas (L M X J V S D) */}
+                <View style={styles.weeklyCalWrap}>
+                  <View style={styles.weekHeaderRow}>
+                    {["L", "M", "X", "J", "V", "S", "D"].map((dayLetter) => (
+                      <Text
+                        key={dayLetter}
+                        style={[styles.weekHeaderLetter, { color: colors.textMuted }]}
+                      >
+                        {dayLetter}
+                      </Text>
+                    ))}
+                  </View>
 
-                    return (
-                      <TouchableOpacity
-                        key={dateStr}
-                        onPress={() =>
-                          handleLogDate(habit, dateStr, isDone ? 0 : habit.goal)
-                        }
+                  <View style={styles.weeksStack}>
+                    {calendarWeeks.map((week, wIdx) => (
+                      <View
+                        key={wIdx}
                         style={[
-                          styles.dayChip,
-                          {
-                            backgroundColor: isDone
-                              ? colors.emerald
-                              : isPartial
-                              ? colors.primarySoft
-                              : colors.cardSubtle,
-                            borderWidth: isToday && !isDone ? 1.25 : 0,
-                            borderColor: colors.primary,
-                          },
+                          styles.weekBlockRow,
+                          { backgroundColor: colors.cardSubtle },
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.dayChipText,
-                            {
-                              color: isDone
-                                ? "#FFFFFF"
-                                : isToday
-                                ? colors.primary
-                                : colors.textMuted,
-                            },
-                          ]}
-                        >
-                          {idx + 1}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                        {week.map((dateStr, dIdx) => {
+                          if (!dateStr) {
+                            return (
+                              <View
+                                key={`empty-${wIdx}-${dIdx}`}
+                                style={styles.weekDayCell}
+                              />
+                            );
+                          }
+
+                          const val = habit.logs?.[dateStr] || 0;
+                          const isDone = weekly ? val > 0 : val >= habit.goal;
+                          const isPartial = !isDone && val > 0;
+                          const isToday = dateStr === todayStr;
+                          const dayNumber = Number(dateStr.split("-")[2]);
+
+                          return (
+                            <TouchableOpacity
+                              key={dateStr}
+                              onPress={() =>
+                                handleLogDate(habit, dateStr, isDone ? 0 : habit.goal)
+                              }
+                              style={[
+                                styles.weekDayCell,
+                                {
+                                  backgroundColor: isDone
+                                    ? colors.emerald
+                                    : isPartial
+                                    ? colors.primarySoft
+                                    : "transparent",
+                                  borderWidth: isToday && !isDone ? 1.5 : 0,
+                                  borderColor: colors.primary,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.weekDayNum,
+                                  {
+                                    color: isDone
+                                      ? "#FFFFFF"
+                                      : isToday
+                                      ? colors.primary
+                                      : colors.textSecondary,
+                                    fontWeight: isDone || isToday ? "700" : "600",
+                                  },
+                                ]}
+                              >
+                                {dayNumber}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </View>
                 </View>
               </View>
             );
@@ -817,7 +872,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   habitName: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: "700",
     letterSpacing: -0.2,
     flexShrink: 1,
@@ -868,20 +923,37 @@ const styles = StyleSheet.create({
     height: "100%",
     borderRadius: 2,
   },
-  monthDotsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 5,
+  weeklyCalWrap: {
+    marginTop: 2,
   },
-  dayChip: {
-    width: 27,
-    height: 27,
-    borderRadius: 7,
+  weekHeaderRow: {
+    flexDirection: "row",
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  weekHeaderLetter: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  weeksStack: {
+    gap: 6,
+  },
+  weekBlockRow: {
+    flexDirection: "row",
+    gap: 4,
+    padding: 4,
+    borderRadius: 11,
+  },
+  weekDayCell: {
+    flex: 1,
+    height: 36,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  dayChipText: {
-    fontSize: 11,
-    fontWeight: "600",
+  weekDayNum: {
+    fontSize: 13,
   },
 });

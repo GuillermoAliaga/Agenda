@@ -10,17 +10,20 @@ import {
   View,
 } from "react-native";
 import { apiRequest } from "../api/client";
-import { getCached, getCachedSync, setCached } from "../cache/store";
+import { getCached, getCachedSync, setCached, subscribeCache } from "../cache/store";
 import { useTheme } from "../theme";
 import AppIcon from "../components/AppIcon";
 
-type TaskFilter = "todas" | "hoy" | "pendientes" | "completadas";
+const EXAM_PREFIX = "[EXAMEN] ";
+
+type TaskFilter = "todas" | "hoy" | "examenes" | "completadas";
 
 export type TaskItem = {
   id: number;
   title: string;
   due_date: string;
   completed: boolean;
+  isExam: boolean;
 };
 
 type Props = {
@@ -40,13 +43,46 @@ function normalizeDateStr(raw: unknown, fallback: string): string {
   return match ? match[1] : fallback;
 }
 
+function parseTaskTitle(rawTitle: unknown, explicitExam?: unknown): { title: string; isExam: boolean } {
+  const str = String(rawTitle ?? "").trim();
+  if (/^\[EXAMEN\]\s*/i.test(str)) {
+    return {
+      title: str.replace(/^\[EXAMEN\]\s*/i, "").trim(),
+      isExam: true,
+    };
+  }
+  return {
+    title: str,
+    isExam: Boolean(explicitExam),
+  };
+}
+
+function serializeTaskTitle(title: string, isExam: boolean): string {
+  const clean = title.trim().replace(/^\[EXAMEN\]\s*/i, "");
+  return isExam ? `${EXAM_PREFIX}${clean}` : clean;
+}
+
 function normalizeTaskList(raw: unknown, fallbackDate: string): TaskItem[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map((item: any) => ({
-    id: Number(item.id),
-    title: String(item.title ?? "").trim(),
-    due_date: normalizeDateStr(item.due_date, fallbackDate),
-    completed: Boolean(item.completed),
+  return raw.map((item: any) => {
+    const parsed = parseTaskTitle(item.title, item.isExam);
+    return {
+      id: Number(item.id),
+      title: parsed.title,
+      due_date: normalizeDateStr(item.due_date, fallbackDate),
+      completed: Boolean(item.completed),
+      isExam: parsed.isExam,
+    };
+  });
+}
+
+function toCachedTasksPayload(list: TaskItem[]) {
+  return list.map((t) => ({
+    id: t.id,
+    title: serializeTaskTitle(t.title, t.isExam),
+    due_date: t.due_date,
+    completed: t.completed,
+    isExam: t.isExam,
   }));
 }
 
@@ -72,6 +108,7 @@ export default function TasksScreen({ token }: Props) {
   );
   const [newTask, setNewTask] = useState("");
   const [dueDate, setDueDate] = useState(todayStr);
+  const [isExamMode, setIsExamMode] = useState(false);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("todas");
   const [taskSearch, setTaskSearch] = useState("");
   const [syncing, setSyncing] = useState(true);
@@ -82,6 +119,14 @@ export default function TasksScreen({ token }: Props) {
     backgroundColor: colors.card,
     borderColor: darkMode ? colors.borderSubtle : "transparent",
   };
+
+  useEffect(() => {
+    return subscribeCache<unknown>(`tasks_${monthKey}`, (updated) => {
+      if (Array.isArray(updated)) {
+        setTasks(normalizeTaskList(updated, todayStr));
+      }
+    });
+  }, [monthKey, todayStr]);
 
   const loadTasks = useCallback(
     async (isRefresh = false) => {
@@ -103,7 +148,7 @@ export default function TasksScreen({ token }: Props) {
         );
         const normalized = normalizeTaskList(data, todayStr);
         setTasks(normalized);
-        setCached(`tasks_${monthKey}`, normalized);
+        setCached(`tasks_${monthKey}`, toCachedTasksPayload(normalized));
       } catch (err: any) {
         if (isRefresh) {
           Alert.alert("Error", err?.message || "No se pudieron cargar las tareas.");
@@ -130,9 +175,9 @@ export default function TasksScreen({ token }: Props) {
   };
 
   async function handleAddTask() {
-    const title = newTask.trim();
+    const clean = newTask.trim();
     const cleanDate = dueDate.trim();
-    if (!title || addingTask) return;
+    if (!clean || addingTask) return;
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
       Alert.alert(
@@ -142,22 +187,26 @@ export default function TasksScreen({ token }: Props) {
       return;
     }
 
+    const payloadTitle = serializeTaskTitle(clean, isExamMode);
+
     setAddingTask(true);
     try {
       const created = await apiRequest(
         "/tasks",
         {
           method: "POST",
-          body: JSON.stringify({ title, due_date: cleanDate }),
+          body: JSON.stringify({ title: payloadTitle, due_date: cleanDate }),
         },
         token
       );
 
+      const parsed = parseTaskTitle(created.title ?? payloadTitle, isExamMode);
       const normalized: TaskItem = {
         id: Number(created.id),
-        title: String(created.title ?? title),
+        title: parsed.title,
         due_date: normalizeDateStr(created.due_date, cleanDate),
         completed: Boolean(created.completed),
+        isExam: parsed.isExam,
       };
 
       setNewTask("");
@@ -171,7 +220,7 @@ export default function TasksScreen({ token }: Props) {
         const updatedTargetMonth = existingTargetMonth.some((t) => t.id === normalized.id)
           ? existingTargetMonth
           : [...existingTargetMonth, normalized];
-        await setCached(`tasks_${dueMonthKey}`, updatedTargetMonth);
+        await setCached(`tasks_${dueMonthKey}`, toCachedTasksPayload(updatedTargetMonth));
 
         const [dy, dm] = normalized.due_date.split("-").map(Number);
         setTasks(updatedTargetMonth);
@@ -181,12 +230,12 @@ export default function TasksScreen({ token }: Props) {
           const next = prev.some((t) => t.id === normalized.id)
             ? prev
             : [...prev, normalized];
-          setCached(`tasks_${monthKey}`, next);
+          setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
           return next;
         });
       }
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
+      Alert.alert("Error", err?.message || "No se pudo añadir.");
     } finally {
       setAddingTask(false);
     }
@@ -200,7 +249,7 @@ export default function TasksScreen({ token }: Props) {
       const next = prev.map((t) =>
         t.id === id ? { ...t, completed: !t.completed } : t
       );
-      setCached(`tasks_${monthKey}`, next);
+      setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
       return next;
     });
 
@@ -210,7 +259,7 @@ export default function TasksScreen({ token }: Props) {
         const next = prev.map((t) =>
           t.id === id ? { ...t, completed: Boolean(updated.completed) } : t
         );
-        setCached(`tasks_${monthKey}`, next);
+        setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
         return next;
       });
     } catch (err: any) {
@@ -218,10 +267,10 @@ export default function TasksScreen({ token }: Props) {
         const reverted = prev.map((t) =>
           t.id === id ? { ...t, completed: target.completed } : t
         );
-        setCached(`tasks_${monthKey}`, reverted);
+        setCached(`tasks_${monthKey}`, toCachedTasksPayload(reverted));
         return reverted;
       });
-      Alert.alert("Error", err?.message || "No se pudo actualizar la tarea.");
+      Alert.alert("Error", err?.message || "No se pudo actualizar.");
     }
   }
 
@@ -229,14 +278,14 @@ export default function TasksScreen({ token }: Props) {
     const prevTasks = tasks;
     const next = tasks.filter((t) => t.id !== id);
     setTasks(next);
-    setCached(`tasks_${monthKey}`, next);
+    setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
 
     try {
       await apiRequest(`/tasks/${id}`, { method: "DELETE" }, token);
     } catch (err: any) {
       setTasks(prevTasks);
-      setCached(`tasks_${monthKey}`, prevTasks);
-      Alert.alert("Error", err?.message || "No se pudo eliminar la tarea.");
+      setCached(`tasks_${monthKey}`, toCachedTasksPayload(prevTasks));
+      Alert.alert("Error", err?.message || "No se pudo eliminar.");
     }
   }
 
@@ -248,7 +297,7 @@ export default function TasksScreen({ token }: Props) {
   const filteredTasks = tasks
     .filter((t) => {
       if (taskFilter === "hoy") return t.due_date === todayStr;
-      if (taskFilter === "pendientes") return !t.completed;
+      if (taskFilter === "examenes") return t.isExam;
       if (taskFilter === "completadas") return t.completed;
       return true;
     })
@@ -261,7 +310,7 @@ export default function TasksScreen({ token }: Props) {
   const filterOptions: [TaskFilter, string][] = [
     ["todas", "Todas"],
     ["hoy", "Hoy"],
-    ["pendientes", "Pendientes"],
+    ["examenes", "Exámenes"],
     ["completadas", "Hechas"],
   ];
 
@@ -309,7 +358,7 @@ export default function TasksScreen({ token }: Props) {
         </View>
       </View>
 
-      {/* Resumen compacto en una sola superficie */}
+      {/* Resumen compacto */}
       <View style={[styles.surface, styles.metricsCard, surfaceStyle]}>
         <View style={styles.metricsRow}>
           <View style={styles.metricBlock}>
@@ -354,14 +403,60 @@ export default function TasksScreen({ token }: Props) {
         </View>
       </View>
 
-      {/* Formulario añadir tarea */}
+      {/* Formulario añadir tarea o examen */}
       <View style={[styles.surface, styles.formCard, surfaceStyle]}>
+        <View style={[styles.segmentedControl, { backgroundColor: colors.pillBg, marginBottom: 2 }]}>
+          <TouchableOpacity
+            onPress={() => setIsExamMode(false)}
+            style={[
+              styles.segmentItem,
+              !isExamMode && [styles.segmentItemActive, { backgroundColor: colors.card }],
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentLabel,
+                {
+                  color: !isExamMode ? colors.text : colors.textMuted,
+                  fontWeight: !isExamMode ? "600" : "500",
+                },
+              ]}
+            >
+              Tarea
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setIsExamMode(true)}
+            style={[
+              styles.segmentItem,
+              isExamMode && [styles.segmentItemActive, { backgroundColor: colors.examSoft }],
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentLabel,
+                {
+                  color: isExamMode ? colors.exam : colors.textMuted,
+                  fontWeight: isExamMode ? "600" : "500",
+                },
+              ]}
+            >
+              Examen
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         <TextInput
           style={[
             styles.input,
             { backgroundColor: colors.inputBg, color: colors.text },
           ]}
-          placeholder="Nueva tarea..."
+          placeholder={
+            isExamMode
+              ? "Asignatura o tema del examen..."
+              : "Nueva tarea..."
+          }
           placeholderTextColor={colors.textMuted}
           value={newTask}
           onChangeText={setNewTask}
@@ -385,18 +480,18 @@ export default function TasksScreen({ token }: Props) {
             disabled={addingTask || !newTask.trim()}
             style={[
               styles.primaryBtn,
-              { backgroundColor: colors.primary },
+              { backgroundColor: isExamMode ? colors.exam : colors.primary },
               (addingTask || !newTask.trim()) && styles.disabled,
             ]}
           >
             <Text style={styles.primaryBtnText}>
-              {addingTask ? "..." : "+ Añadir"}
+              {addingTask ? "..." : isExamMode ? "+ Examen" : "+ Añadir"}
             </Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Control segmentado estilo iOS + buscador + lista agrupada */}
+      {/* Filtros + buscador + lista agrupada */}
       <View style={[styles.surface, surfaceStyle]}>
         <View style={[styles.segmentedControl, { backgroundColor: colors.pillBg }]}>
           {filterOptions.map(([key, label]) => {
@@ -434,7 +529,7 @@ export default function TasksScreen({ token }: Props) {
             styles.searchInput,
             { backgroundColor: colors.inputBg, color: colors.text },
           ]}
-          placeholder="Buscar tarea..."
+          placeholder="Buscar..."
           placeholderTextColor={colors.textMuted}
           value={taskSearch}
           onChangeText={setTaskSearch}
@@ -442,7 +537,7 @@ export default function TasksScreen({ token }: Props) {
 
         {filteredTasks.length === 0 ? (
           <Text style={[styles.quietEmptyText, { color: colors.textMuted }]}>
-            No hay tareas en esta vista.
+            No hay elementos en esta vista.
           </Text>
         ) : (
           <View>
@@ -471,10 +566,10 @@ export default function TasksScreen({ token }: Props) {
                         styles.thingsCheckbox,
                         task.completed
                           ? {
-                              backgroundColor: colors.primary,
-                              borderColor: colors.primary,
+                              backgroundColor: task.isExam ? colors.exam : colors.primary,
+                              borderColor: task.isExam ? colors.exam : colors.primary,
                             }
-                          : { borderColor: colors.textMuted },
+                          : { borderColor: task.isExam ? colors.exam : colors.textMuted },
                       ]}
                     >
                       {task.completed && <Text style={styles.checkMark}>✓</Text>}
@@ -491,12 +586,22 @@ export default function TasksScreen({ token }: Props) {
                   </TouchableOpacity>
 
                   <View style={styles.taskRightArea}>
+                    {task.isExam && (
+                      <View style={[styles.examBadge, { backgroundColor: colors.examSoft }]}>
+                        <Text style={[styles.examBadgeText, { color: colors.exam }]}>
+                          Examen
+                        </Text>
+                      </View>
+                    )}
+
                     <Text
                       style={[
                         styles.dateTagText,
                         {
                           color: isOverdue
                             ? colors.danger
+                            : task.isExam
+                            ? colors.exam
                             : isToday
                             ? colors.primary
                             : colors.textMuted,
@@ -723,6 +828,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  examBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  examBadgeText: {
+    fontSize: 10,
+    fontWeight: "700",
   },
   dateTagText: {
     fontSize: 11,

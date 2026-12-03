@@ -15,7 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import { apiRequest, clearToken, getToken, saveToken } from "./src/api/client";
 import { clearMemoryCache, getCached, getCachedSync, setCached } from "./src/cache/store";
 import { ThemeProvider, useTheme } from "./src/theme";
-import AppIcon, { type IconName } from "./src/components/AppIcon";
+import AppIcon from "./src/components/AppIcon";
 import HomeScreen from "./src/screens/HomeScreen";
 import TasksScreen from "./src/screens/TasksScreen";
 import HabitsScreen from "./src/screens/HabitsScreen";
@@ -65,6 +65,120 @@ function extractUsernameFromJwt(token: string | null): string {
     return "";
   }
 }
+
+/** Iconos monocromos ultra-minimalistas para la barra inferior */
+function MinimalTabIcon({ tab, color }: { tab: TabKey; color: string }) {
+  if (tab === "home") {
+    return (
+      <View style={tabIconStyles.gridWrap}>
+        <View style={tabIconStyles.gridRow}>
+          <View style={[tabIconStyles.gridBox, { borderColor: color }]} />
+          <View style={[tabIconStyles.gridBox, { borderColor: color }]} />
+        </View>
+        <View style={tabIconStyles.gridRow}>
+          <View style={[tabIconStyles.gridBox, { borderColor: color }]} />
+          <View style={[tabIconStyles.gridBox, { borderColor: color }]} />
+        </View>
+      </View>
+    );
+  }
+
+  if (tab === "tasks") {
+    return (
+      <View style={[tabIconStyles.taskBox, { borderColor: color }]}>
+        <View style={[tabIconStyles.checkShort, { backgroundColor: color }]} />
+        <View style={[tabIconStyles.checkLong, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+
+  if (tab === "habits") {
+    return (
+      <View style={[tabIconStyles.habitOuter, { borderColor: color }]}>
+        <View style={[tabIconStyles.habitInner, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={[tabIconStyles.noteDoc, { borderColor: color }]}>
+      <View style={[tabIconStyles.noteLine, { backgroundColor: color, width: 10 }]} />
+      <View style={[tabIconStyles.noteLine, { backgroundColor: color, width: 7 }]} />
+    </View>
+  );
+}
+
+const tabIconStyles = StyleSheet.create({
+  gridWrap: {
+    width: 19,
+    height: 19,
+    justifyContent: "space-between",
+    padding: 1,
+  },
+  gridRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  gridBox: {
+    width: 7.2,
+    height: 7.2,
+    borderRadius: 2,
+    borderWidth: 1.6,
+  },
+  taskBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.6,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  checkShort: {
+    position: "absolute",
+    width: 4.5,
+    height: 1.7,
+    borderRadius: 1,
+    left: 3.5,
+    top: 8.5,
+    transform: [{ rotate: "45deg" }],
+  },
+  checkLong: {
+    position: "absolute",
+    width: 8,
+    height: 1.7,
+    borderRadius: 1,
+    right: 3,
+    top: 7.3,
+    transform: [{ rotate: "-45deg" }],
+  },
+  habitOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  habitInner: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  noteDoc: {
+    width: 16,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.6,
+    paddingHorizontal: 2.5,
+    justifyContent: "center",
+    gap: 3,
+  },
+  noteLine: {
+    height: 1.6,
+    borderRadius: 1,
+  },
+});
 
 function MainApp() {
   const { darkMode, toggleDarkMode, colors } = useTheme();
@@ -205,19 +319,18 @@ function MainApp() {
     const navItems: {
       id: TabKey;
       label: string;
-      icon: IconName;
     }[] = [
-      { id: "home", label: "Inicio", icon: "grid" },
-      { id: "tasks", label: "Tareas", icon: "check-circle" },
-      { id: "habits", label: "Hábitos", icon: "zap" },
-      { id: "notes", label: "Notas", icon: "file-text" },
+      { id: "home", label: "Inicio" },
+      { id: "tasks", label: "Tareas" },
+      { id: "habits", label: "Hábitos" },
+      { id: "notes", label: "Notas" },
     ];
 
     return (
       <SafeAreaView style={[styles.appContainer, { backgroundColor: colors.bg }]}>
         <StatusBar style={darkMode ? "light" : "dark"} />
 
-        {/* Barra superior limpia estilo Apple / Things */}
+        {/* Barra superior limpia */}
         <View
           style={[
             styles.topBar,
@@ -287,7 +400,7 @@ function MainApp() {
           )}
         </View>
 
-        {/* Barra inferior minimalista */}
+        {/* Barra inferior minimalista monocroma */}
         <View
           style={[
             styles.bottomBar,
@@ -299,22 +412,19 @@ function MainApp() {
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
+            const itemColor = active ? colors.primary : colors.textMuted;
             return (
               <TouchableOpacity
                 key={item.id}
                 style={styles.bottomTab}
                 onPress={() => navigateToTab(item.id)}
               >
-                <AppIcon
-                  name={item.icon}
-                  size={19}
-                  color={active ? colors.primary : colors.textMuted}
-                />
+                <MinimalTabIcon tab={item.id} color={itemColor} />
                 <Text
                   style={[
                     styles.bottomLabel,
                     {
-                      color: active ? colors.primary : colors.textMuted,
+                      color: itemColor,
                       fontWeight: active ? "600" : "500",
                     },
                   ]}
@@ -350,7 +460,7 @@ function MainApp() {
       <View style={styles.authWrap}>
         <View style={styles.authHeader}>
           <View style={[styles.authLogoBadge, { backgroundColor: colors.primary }]}>
-            <AppIcon name="check-circle" size={22} color="#FFFFFF" />
+            <MinimalTabIcon tab="tasks" color="#FFFFFF" />
           </View>
           <Text style={[styles.title, { color: colors.text }]}>FocusFlow</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
@@ -519,7 +629,7 @@ const styles = StyleSheet.create({
   },
   bottomLabel: {
     fontSize: 10,
-    marginTop: 4,
+    marginTop: 5,
     letterSpacing: -0.1,
   },
   container: {

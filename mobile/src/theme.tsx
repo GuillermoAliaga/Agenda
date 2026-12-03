@@ -16,6 +16,8 @@ export interface ThemeColors {
   primary: string;
   primarySoft: string;
   primaryText: string;
+  exam: string;
+  examSoft: string;
   emerald: string;
   emeraldSoft: string;
   amber: string;
@@ -38,6 +40,8 @@ export const LIGHT_COLORS: ThemeColors = {
   primary: "#1E64D8",
   primarySoft: "#EBF2FE",
   primaryText: "#174EA6",
+  exam: "#7C3AED",
+  examSoft: "#F3E8FF",
   emerald: "#16A34A",
   emeraldSoft: "#EAF7EE",
   amber: "#C27803",
@@ -60,6 +64,8 @@ export const DARK_COLORS: ThemeColors = {
   primary: "#4B8BF5",
   primarySoft: "#1C2A44",
   primaryText: "#93C5FD",
+  exam: "#A78BFA",
+  examSoft: "#281D45",
   emerald: "#22C55E",
   emeraldSoft: "#152E22",
   amber: "#F59E0B",
