@@ -333,11 +333,6 @@ export default function HabitsScreen({ token }: Props) {
     if (isWeeklyHabit(h)) return getWeeklyCount(h) >= h.goal;
     return (h.logs?.[todayStr] || 0) >= h.goal;
   }).length;
-  const dailyHabits = habits.filter(isDailyHabit);
-  const currentStreak =
-    dailyHabits.length > 0
-      ? Math.max(...dailyHabits.map((habit) => getDailyStreak(habit, todayStr)))
-      : null;
 
   const freqOptions: [HabitFrequency, string][] = [
     ["daily", "Diario"],
@@ -393,14 +388,10 @@ export default function HabitsScreen({ token }: Props) {
       <View style={[styles.surface, styles.summaryBar, surfaceStyle]}>
         <View>
           <Text style={[styles.summaryValue, { color: colors.text }]}>
-            {currentStreak === null
-              ? `${completedTodayCount} de ${habits.length}`
-              : `${currentStreak} días`}
+            {completedTodayCount} de {habits.length}
           </Text>
           <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            {currentStreak === null
-              ? "Objetivos completados"
-              : `Racha actual · ${completedTodayCount} de ${habits.length} objetivos`}
+            Objetivos completados hoy
           </Text>
         </View>
 
@@ -534,7 +525,7 @@ export default function HabitsScreen({ token }: Props) {
             Sin hábitos todavía
           </Text>
           <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-            Pulsa "+ Nuevo hábito" para empezar a registrar tu constancia.
+            Pulsa "+ Nuevo hábito" para empezar a registrar tus hábitos.
           </Text>
         </View>
       ) : (

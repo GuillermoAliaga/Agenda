@@ -273,7 +273,7 @@ export default function NotesScreen({ token }: Props) {
 
     return (
       <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.card }}
+        style={{ flex: 1, backgroundColor: colors.bg }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <View style={styles.editorScreenWrap}>
@@ -332,45 +332,49 @@ export default function NotesScreen({ token }: Props) {
             </View>
           </View>
 
-          {/* Título editorial */}
-          <TextInput
-            style={[styles.editorTitleInput, { color: colors.text }]}
-            value={activeNote.title}
-            onChangeText={(val) =>
-              handleUpdateNote(activeNote.id, { title: val })
-            }
-            placeholder="Título"
-            placeholderTextColor={colors.textMuted}
-          />
-
-          {/* Cuerpo limpio */}
-          <TextInput
-            style={[styles.editorBodyInput, { color: colors.textSecondary }]}
-            value={activeNote.content}
-            onChangeText={(val) =>
-              handleUpdateNote(activeNote.id, { content: val })
-            }
-            placeholder="Empieza a escribir..."
-            placeholderTextColor={colors.textMuted}
-            multiline
-            textAlignVertical="top"
-          />
-
-          {/* Pie minimalista */}
           <View
             style={[
-              styles.editorFooter,
-              { borderTopColor: colors.borderSubtle },
+              styles.editorCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            <Text style={[styles.footerMetaText, { color: colors.textMuted }]}>
-              {saveState === "saving"
-                ? "Guardando..."
-                : `Editado · ${activeNote.updatedAt}`}
-            </Text>
-            <Text style={[styles.footerMetaText, { color: colors.textMuted }]}>
-              {wordCount} pal. · {activeNote.content.length} car.
-            </Text>
+            <TextInput
+              style={[styles.editorTitleInput, { color: colors.text }]}
+              value={activeNote.title}
+              onChangeText={(val) =>
+                handleUpdateNote(activeNote.id, { title: val })
+              }
+              placeholder="Título"
+              placeholderTextColor={colors.textMuted}
+            />
+
+            <TextInput
+              style={[styles.editorBodyInput, { color: colors.textSecondary }]}
+              value={activeNote.content}
+              onChangeText={(val) =>
+                handleUpdateNote(activeNote.id, { content: val })
+              }
+              placeholder="Empieza a escribir..."
+              placeholderTextColor={colors.textMuted}
+              multiline
+              textAlignVertical="top"
+            />
+
+            <View
+              style={[
+                styles.editorFooter,
+                { borderTopColor: colors.borderSubtle },
+              ]}
+            >
+              <Text style={[styles.footerMetaText, { color: colors.textMuted }]}>
+                {saveState === "saving"
+                  ? "Guardando..."
+                  : `Editado · ${activeNote.updatedAt}`}
+              </Text>
+              <Text style={[styles.footerMetaText, { color: colors.textMuted }]}>
+                {wordCount} pal. · {activeNote.content.length} car.
+              </Text>
+            </View>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -418,8 +422,7 @@ export default function NotesScreen({ token }: Props) {
         </TouchableOpacity>
       </View>
 
-      {/* Buscador + lista agrupada estilo Apple Notes */}
-      <View style={[styles.surface, surfaceStyle]}>
+      <View style={[styles.searchSurface, surfaceStyle]}>
         <TextInput
           style={[
             styles.searchInput,
@@ -430,73 +433,67 @@ export default function NotesScreen({ token }: Props) {
           value={noteSearch}
           onChangeText={setNoteSearch}
         />
+      </View>
 
-        {filteredNotes.length === 0 ? (
-          <View style={styles.emptyWrap}>
-            <Text style={[styles.emptyTitle, { color: colors.textMuted }]}>
-              {notes.length === 0
-                ? "Todavía no tienes notas."
-                : "Sin resultados para esa búsqueda."}
-            </Text>
-            {notes.length === 0 && (
-              <TouchableOpacity
-                onPress={handleCreateNote}
-                style={{ marginTop: 10 }}
-              >
-                <Text style={[styles.createLinkText, { color: colors.primary }]}>
-                  Crear la primera nota
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ) : (
-          <View>
-            {filteredNotes.map((note, idx) => (
-              <TouchableOpacity
-                key={note.id}
-                onPress={() => {
-                  setSelectedNoteId(note.id);
-                  setSaveState("idle");
-                  setEditingMode(true);
-                }}
-                style={[
-                  styles.noteRow,
-                  idx < filteredNotes.length - 1 && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <View style={styles.noteRowHeader}>
-                  <Text
-                    style={[styles.noteRowTitle, { color: colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {note.title.trim() || "Nota sin título"}
-                  </Text>
-
-                  {note.pinned && (
-                    <Text style={[styles.pinStar, { color: colors.primary }]}>
-                      ★
-                    </Text>
-                  )}
-                </View>
-
+      {filteredNotes.length === 0 ? (
+        <View style={[styles.surface, styles.emptyWrap, surfaceStyle]}>
+          <Text style={[styles.emptyTitle, { color: colors.textMuted }]}>
+            {notes.length === 0
+              ? "Todavía no tienes notas."
+              : "Sin resultados para esa búsqueda."}
+          </Text>
+          {notes.length === 0 && (
+            <TouchableOpacity
+              onPress={handleCreateNote}
+              style={{ marginTop: 10 }}
+            >
+              <Text style={[styles.createLinkText, { color: colors.primary }]}>
+                Crear la primera nota
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : (
+        <View style={styles.notesList}>
+          {filteredNotes.map((note) => (
+            <TouchableOpacity
+              key={note.id}
+              onPress={() => {
+                setSelectedNoteId(note.id);
+                setSaveState("idle");
+                setEditingMode(true);
+              }}
+              style={[styles.noteCard, surfaceStyle]}
+            >
+              <View style={styles.noteRowHeader}>
                 <Text
-                  style={[styles.noteRowPreview, { color: colors.textSecondary }]}
+                  style={[styles.noteRowTitle, { color: colors.text }]}
                   numberOfLines={1}
                 >
-                  {note.content.trim() || "Sin texto adicional"}
+                  {note.title.trim() || "Nota sin título"}
                 </Text>
 
-                <Text style={[styles.noteRowDate, { color: colors.textMuted }]}>
-                  {note.updatedAt}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-      </View>
+                {note.pinned && (
+                  <Text style={[styles.pinStar, { color: colors.primary }]}>
+                    ★
+                  </Text>
+                )}
+              </View>
+
+              <Text
+                style={[styles.noteRowPreview, { color: colors.textSecondary }]}
+                numberOfLines={2}
+              >
+                {note.content.trim() || "Sin texto adicional"}
+              </Text>
+
+              <Text style={[styles.noteRowDate, { color: colors.textMuted }]}>
+                {note.updatedAt}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
     </ScrollView>
   );
 }
@@ -551,12 +548,30 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 1,
   },
+  searchSurface: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 5,
+  },
   searchInput: {
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    marginBottom: 10,
+  },
+  notesList: {
+    gap: 10,
+  },
+  noteCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   emptyWrap: {
     paddingVertical: 28,
@@ -568,9 +583,6 @@ const styles = StyleSheet.create({
   createLinkText: {
     fontSize: 13,
     fontWeight: "600",
-  },
-  noteRow: {
-    paddingVertical: 15,
   },
   noteRowHeader: {
     flexDirection: "row",
@@ -601,6 +613,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 14,
+  },
+  editorCard: {
+    flex: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   editorTopBar: {
     flexDirection: "row",

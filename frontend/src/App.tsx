@@ -113,6 +113,7 @@ interface Task {
   title: string;
   due_date: string;
   completed: boolean;
+  isExam: boolean;
 }
 
 interface Habit {
@@ -151,11 +152,13 @@ function normalizeDateStr(raw: unknown, fallback: string): string {
 }
 
 function normalizeTask(raw: Record<string, unknown>, fallbackDate: string): Task {
+  const title = String(raw.title ?? '').trim();
   return {
     id: Number(raw.id ?? Date.now()),
-    title: String(raw.title ?? '').trim(),
+    title,
     due_date: normalizeDateStr(raw.due_date ?? raw.dueDate, fallbackDate),
     completed: Boolean(raw.completed),
+    isExam: Boolean(raw.isExam) || /^\[EXAMEN\]\s*/i.test(title),
   };
 }
 
@@ -212,7 +215,7 @@ function isQuantifiableHabit(habit: Habit): boolean {
 }
 
 function getDailyStreak(habit: Habit, todayStr: string): number {
-  if (isWeeklyHabit(habit)) return 0;
+  if (isWeeklyHabit(habit) || isQuantifiableHabit(habit)) return 0;
   const target = Math.max(1, habit.goal);
   const [y, m, d] = todayStr.split('-').map(Number);
   const cursor = new Date(y, m - 1, d);
@@ -602,6 +605,7 @@ export default function App() {
         title,
         due_date: dueDate,
         completed: false,
+        isExam: false,
       };
 
       if (res.ok) {
@@ -798,6 +802,10 @@ export default function App() {
   const completedMonthTasks = tasks.filter((t) => t.completed).length;
   const monthTaskPercent =
     tasks.length > 0 ? Math.round((completedMonthTasks / tasks.length) * 100) : 0;
+  const nextExam =
+    tasks
+      .filter((task) => task.isExam && !task.completed && task.due_date >= todayStr)
+      .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)[0] ?? null;
 
   const filteredTasks = tasks
     .filter((t) => {
@@ -821,11 +829,6 @@ export default function App() {
 
   const totalHabitLogsMonth = habits.reduce(
     (sum, h) => sum + Object.values(h.logs).filter((v) => v > 0).length,
-    0
-  );
-
-  const bestStreak = habits.reduce(
-    (max, h) => Math.max(max, getDailyStreak(h, todayStr)),
     0
   );
 
@@ -1367,15 +1370,26 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="order-5 flex items-center gap-4 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)]">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#F3F4F8] dark:bg-zinc-800 text-[#4F5BD5]" aria-hidden="true">✦</div>
-                  <div>
-                    <p className="font-heading text-2xl font-bold tracking-tight text-[#15172B] dark:text-white">
-                      {bestStreak} {bestStreak === 1 ? 'día' : 'días'}
+                {nextExam && (
+                  <div className="order-5 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)]">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="font-heading text-lg font-bold tracking-tight text-[#15172B] dark:text-white">
+                        Próximo examen
+                      </h3>
+                      <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
+                        {nextExam.due_date === todayStr
+                          ? 'Hoy'
+                          : formatReadableDate(nextExam.due_date)}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-base font-semibold text-[#15172B] dark:text-zinc-100">
+                      {nextExam.title.replace(/^\[EXAMEN\]\s*/i, '')}
                     </p>
-                    <p className="text-sm text-[#5B6075] dark:text-zinc-400">de racha en hábito diario</p>
+                    <p className="mt-1 text-sm capitalize text-[#5B6075] dark:text-zinc-400">
+                      {formatReadableDate(nextExam.due_date)}
+                    </p>
                   </div>
-                </div>
+                )}
 
                 <div className="order-6 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)] p-5">
                   <div className="flex items-center justify-between mb-2.5">
@@ -1627,7 +1641,7 @@ export default function App() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                  Constancia y rachas
+                  Seguimiento diario
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">Hábitos</h2>
                 <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
@@ -1652,7 +1666,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-white/95 dark:bg-zinc-900/90 rounded-[26px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.03)] dark:shadow-none p-5">
                 <p className="text-xs font-medium text-zinc-400">Metas cumplidas</p>
                 <div className="flex items-baseline justify-between mt-2">
@@ -1662,21 +1676,6 @@ export default function App() {
                   </span>
                   <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
                     Hoy / Semana
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-white/95 dark:bg-zinc-900/90 rounded-[26px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.03)] dark:shadow-none p-5">
-                <p className="text-xs font-medium text-zinc-400">Mejor racha activa</p>
-                <div className="flex items-baseline justify-between mt-2">
-                  <span className="text-3xl font-bold tracking-tight tabular-nums">
-                    {bestStreak}
-                    <span className="text-sm font-medium text-zinc-400 ml-1">
-                      {bestStreak === 1 ? 'día' : 'días'}
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-                    🔥 Constancia
                   </span>
                 </div>
               </div>
