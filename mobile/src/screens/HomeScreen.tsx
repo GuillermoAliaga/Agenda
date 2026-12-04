@@ -599,6 +599,9 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           </View>
 
           <View style={{ flex: 1 }}>
+            <Text style={[styles.progressEyebrow, { color: colors.primary }]}>
+              PROGRESO DE HOY
+            </Text>
             <Text style={[styles.progressStripTitle, { color: colors.text }]}>
               {selectedDayTasks.length === 0
                 ? "Día despejado"
@@ -1351,6 +1354,12 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "700",
     letterSpacing: -0.3,
+  },
+  progressEyebrow: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    marginBottom: 4,
   },
   progressStripTitle: {
     fontSize: 15,

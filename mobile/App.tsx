@@ -314,7 +314,6 @@ function MainApp() {
 
   if (token) {
     const displayName = (currentUser || extractUsernameFromJwt(token)).trim();
-    const userInitial = displayName ? displayName.charAt(0).toUpperCase() : "U";
 
     const navItems: {
       id: TabKey;
@@ -330,23 +329,27 @@ function MainApp() {
       <SafeAreaView style={[styles.appContainer, { backgroundColor: colors.bg }]}>
         <StatusBar style={darkMode ? "light" : "dark"} />
 
-        {/* Barra superior limpia */}
+        {/* Cabecera de marca */}
         <View
           style={[
             styles.topBar,
             {
               paddingTop: topInset,
               backgroundColor: colors.bg,
+              borderBottomColor: colors.borderSubtle,
             },
           ]}
         >
           <View style={styles.brandRow}>
-            <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
-              <Text style={styles.avatarInitial}>{userInitial}</Text>
+            <View style={[styles.brandMark, { backgroundColor: colors.primary }]}>
+              <Text style={styles.brandMarkText}>A</Text>
             </View>
-            <Text style={[styles.topTitle, { color: colors.text }]} numberOfLines={1}>
-              {displayName || "Hola"}
-            </Text>
+            <View style={styles.brandCopy}>
+              <Text style={[styles.topTitle, { color: colors.text }]}>Agenda</Text>
+              <Text style={[styles.topSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
+                {displayName ? `Hola, ${displayName}` : "Tu espacio personal"}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.headerActions}>
@@ -416,8 +419,14 @@ function MainApp() {
             return (
               <TouchableOpacity
                 key={item.id}
-                style={styles.bottomTab}
+                style={[
+                  styles.bottomTab,
+                  active && { backgroundColor: colors.primarySoft },
+                ]}
                 onPress={() => navigateToTab(item.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={item.label}
               >
                 <MinimalTabIcon tab={item.id} color={itemColor} />
                 <Text
@@ -566,31 +575,40 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingBottom: 8,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   brandRow: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 11,
     marginRight: 12,
   },
-  avatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  brandMark: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarInitial: {
+  brandMarkText: {
     color: "#FFFFFF",
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: "700",
   },
+  brandCopy: {
+    flex: 1,
+  },
   topTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "700",
-    letterSpacing: -0.35,
+    letterSpacing: -0.4,
+    lineHeight: 20,
+  },
+  topSubtitle: {
+    fontSize: 11,
+    marginTop: 1,
     flexShrink: 1,
   },
   headerActions: {
@@ -617,19 +635,21 @@ const styles = StyleSheet.create({
   bottomBar: {
     flexDirection: "row",
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 8,
-    paddingTop: 8,
+    paddingHorizontal: 10,
+    paddingTop: 7,
     paddingBottom: Platform.OS === "ios" ? 22 : 10,
+    gap: 5,
   },
   bottomTab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 4,
+    paddingVertical: 7,
+    borderRadius: 15,
   },
   bottomLabel: {
-    fontSize: 10,
-    marginTop: 5,
+    fontSize: 11,
+    marginTop: 4,
     letterSpacing: -0.1,
   },
   container: {
