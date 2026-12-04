@@ -58,8 +58,12 @@ function isQuantifiableHabit(habit: HabitItem): boolean {
   return habit.goal > 1 || Boolean(habit.unit);
 }
 
+function isDailyHabit(habit: HabitItem): boolean {
+  return !isWeeklyHabit(habit) && !isQuantifiableHabit(habit);
+}
+
 function getDailyStreak(habit: HabitItem, todayStr: string): number {
-  if (isWeeklyHabit(habit)) return 0;
+  if (!isDailyHabit(habit)) return 0;
   const target = Math.max(1, habit.goal);
   const [y, m, d] = todayStr.split("-").map(Number);
   const cursor = new Date(y, m - 1, d);
@@ -329,10 +333,11 @@ export default function HabitsScreen({ token }: Props) {
     if (isWeeklyHabit(h)) return getWeeklyCount(h) >= h.goal;
     return (h.logs?.[todayStr] || 0) >= h.goal;
   }).length;
-  const currentStreak = Math.max(
-    0,
-    ...habits.map((habit) => getDailyStreak(habit, todayStr))
-  );
+  const dailyHabits = habits.filter(isDailyHabit);
+  const currentStreak =
+    dailyHabits.length > 0
+      ? Math.max(...dailyHabits.map((habit) => getDailyStreak(habit, todayStr)))
+      : null;
 
   const freqOptions: [HabitFrequency, string][] = [
     ["daily", "Diario"],
@@ -388,10 +393,14 @@ export default function HabitsScreen({ token }: Props) {
       <View style={[styles.surface, styles.summaryBar, surfaceStyle]}>
         <View>
           <Text style={[styles.summaryValue, { color: colors.text }]}>
-            {currentStreak} días
+            {currentStreak === null
+              ? `${completedTodayCount} de ${habits.length}`
+              : `${currentStreak} días`}
           </Text>
           <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            Racha actual · {completedTodayCount} de {habits.length} hoy
+            {currentStreak === null
+              ? "Objetivos completados"
+              : `Racha actual · ${completedTodayCount} de ${habits.length} objetivos`}
           </Text>
         </View>
 

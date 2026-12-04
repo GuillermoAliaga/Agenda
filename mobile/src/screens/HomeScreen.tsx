@@ -97,8 +97,12 @@ function isQuantifiableHabit(habit: HabitSummary): boolean {
   return habit.goal > 1 || Boolean(habit.unit);
 }
 
+function isDailyHabit(habit: HabitSummary): boolean {
+  return !isWeeklyHabit(habit) && !isQuantifiableHabit(habit);
+}
+
 function getDailyStreak(habit: HabitSummary, todayStr: string): number {
-  if (isWeeklyHabit(habit)) return 0;
+  if (!isDailyHabit(habit)) return 0;
   const target = Math.max(1, habit.goal);
   const [y, m, d] = todayStr.split("-").map(Number);
   const cursor = new Date(y, m - 1, d);
@@ -459,6 +463,10 @@ export default function HomeScreen({ token, onNavigate }: Props) {
 
   // --- Cálculos del progreso y calendario ---
   const selectedDayTasks = tasks.filter((t) => t.due_date === selectedDate);
+  const nextExam =
+    tasks
+      .filter((task) => task.isExam && !task.completed && task.due_date >= todayStr)
+      .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)[0] ?? null;
   const completedDayTasks = selectedDayTasks.filter((t) => t.completed).length;
   const progressPercent =
     selectedDayTasks.length > 0
@@ -488,18 +496,6 @@ export default function HomeScreen({ token, onNavigate }: Props) {
 
   const getWeeklyCount = (habit: HabitSummary) =>
     currentWeekDates.reduce((acc, d) => acc + ((habit.logs?.[d] || 0) > 0 ? 1 : 0), 0);
-  const currentStreak = Math.max(
-    0,
-    ...habits.map((habit) => getDailyStreak(habit, todayStr))
-  );
-  const weekActivity = currentWeekDates.map((dateStr) =>
-    habits.some((habit) => {
-      const value = habit.logs?.[dateStr] || 0;
-      return isWeeklyHabit(habit)
-        ? value > 0
-        : value >= Math.max(1, habit.goal);
-    })
-  );
 
   return (
     <>
@@ -971,52 +967,31 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           )}
         </View>
 
-        {/* Racha semanal */}
-        <View style={[styles.surface, surfaceStyle]}>
-          <View style={styles.sectionHeader}>
-            <View>
+        {nextExam && (
+          <View style={[styles.surface, surfaceStyle]}>
+            <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                Tu constancia
+                Próximo examen
               </Text>
-              <Text style={[styles.streakSubtitle, { color: colors.textMuted }]}>
-                Racha actual · {currentStreak} días
-              </Text>
-            </View>
-            <TouchableOpacity onPress={() => onNavigate("habits")}>
-              <Text style={[styles.linkText, { color: colors.primary }]}>
-                Ver hábitos
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.weekActivityRow}>
-            {currentWeekDates.map((dateStr, index) => (
-              <View key={dateStr} style={styles.weekActivityItem}>
-                <Text style={[styles.weekActivityLabel, { color: colors.textMuted }]}>
-                  {["L", "M", "X", "J", "V", "S", "D"][index]}
+              <View style={[styles.examBadge, { backgroundColor: colors.examSoft }]}>
+                <Text style={[styles.examBadgeText, { color: colors.exam }]}>
+                  {nextExam.due_date === todayStr
+                    ? "Hoy"
+                    : formatShortDate(nextExam.due_date)}
                 </Text>
-                <View
-                  style={[
-                    styles.weekActivityTile,
-                    {
-                      backgroundColor: weekActivity[index]
-                        ? colors.primary
-                        : colors.pillBg,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.weekActivityDate,
-                      { color: weekActivity[index] ? "#FFFFFF" : colors.textSecondary },
-                    ]}
-                  >
-                    {Number(dateStr.split("-")[2])}
-                  </Text>
-                </View>
               </View>
-            ))}
+            </View>
+            <Text
+              style={[styles.upcomingExamTitle, { color: colors.text }]}
+              numberOfLines={2}
+            >
+              {nextExam.title}
+            </Text>
+            <Text style={[styles.upcomingExamDate, { color: colors.textMuted }]}>
+              {formatReadableDate(nextExam.due_date)}
+            </Text>
           </View>
-        </View>
+        )}
 
         {/* Notas rápidas */}
         <View style={[styles.surface, surfaceStyle]}>
@@ -1504,34 +1479,15 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: -0.3,
   },
-  streakSubtitle: {
-    fontSize: 12,
-    marginTop: 3,
+  upcomingExamTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    letterSpacing: -0.3,
   },
-  weekActivityRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  weekActivityItem: {
-    flex: 1,
-    alignItems: "center",
-    gap: 6,
-  },
-  weekActivityLabel: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  weekActivityTile: {
-    width: "100%",
-    height: 34,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  weekActivityDate: {
-    fontSize: 12,
-    fontWeight: "600",
+  upcomingExamDate: {
+    fontSize: 13,
+    marginTop: 5,
+    textTransform: "capitalize",
   },
   linkText: {
     fontSize: 13,
