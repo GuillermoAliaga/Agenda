@@ -87,7 +87,7 @@ function toCachedTasksPayload(list: TaskItem[]) {
 }
 
 export default function TasksScreen({ token }: Props) {
-  const { darkMode, colors } = useTheme();
+  const { colors } = useTheme();
   const todayStr = formatDate(new Date());
 
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -117,7 +117,7 @@ export default function TasksScreen({ token }: Props) {
 
   const surfaceStyle = {
     backgroundColor: colors.card,
-    borderColor: darkMode ? colors.borderSubtle : "transparent",
+    borderColor: colors.border,
   };
 
   useEffect(() => {
@@ -315,7 +315,7 @@ export default function TasksScreen({ token }: Props) {
             styles.monthSwitcher,
             {
               backgroundColor: colors.card,
-              borderColor: darkMode ? colors.borderSubtle : "transparent",
+              borderColor: colors.border,
             },
           ]}
         >
@@ -601,10 +601,10 @@ export default function TasksScreen({ token }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 18,
-    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
-    gap: 14,
+    gap: 18,
   },
   headerRow: {
     flexDirection: "row",
@@ -618,9 +618,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   heading: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: "700",
-    letterSpacing: -0.7,
+    letterSpacing: -0.9,
   },
   syncingTag: {
     fontSize: 11,
@@ -629,7 +629,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 11,
+    borderRadius: 14,
     padding: 3,
     shadowColor: "#0F172A",
     shadowOffset: { width: 0, height: 1 },
@@ -654,7 +654,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   surface: {
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 16,
     shadowColor: "#0F172A",
@@ -701,7 +701,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   input: {
-    borderRadius: 11,
+    borderRadius: 12,
     paddingHorizontal: 13,
     paddingVertical: 11,
     fontSize: 14,
@@ -729,14 +729,14 @@ const styles = StyleSheet.create({
   },
   segmentedControl: {
     flexDirection: "row",
-    borderRadius: 10,
+    borderRadius: 14,
     padding: 3,
     marginBottom: 10,
   },
   segmentItem: {
     flex: 1,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 11,
     alignItems: "center",
   },
   segmentItemActive: {
@@ -750,7 +750,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   searchInput: {
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13,

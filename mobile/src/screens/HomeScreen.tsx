@@ -76,21 +76,6 @@ function formatShortDate(dateStr: string): string {
   });
 }
 
-function getRelativeDayLabel(dateStr: string, todayStr: string): string {
-  const [ty, tm, td] = todayStr.split("-").map(Number);
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const todayDate = new Date(ty, tm - 1, td);
-  const targetDate = new Date(y, m - 1, d);
-  const diffDays = Math.round(
-    (targetDate.getTime() - todayDate.getTime()) / (1000 * 60 * 60 * 24)
-  );
-
-  if (diffDays === 0) return "Hoy";
-  if (diffDays === 1) return "Mañana";
-  if (diffDays > 1 && diffDays <= 14) return `En ${diffDays} días · ${formatShortDate(dateStr)}`;
-  return formatShortDate(dateStr);
-}
-
 function getCurrentWeekDates(referenceDateStr: string): string[] {
   const [y, m, d] = referenceDateStr.split("-").map(Number);
   const date = new Date(y, m - 1, d);
@@ -180,7 +165,7 @@ function toCachedTasksPayload(list: TaskSummary[]) {
 }
 
 export default function HomeScreen({ token, onNavigate }: Props) {
-  const { darkMode, colors } = useTheme();
+  const { colors } = useTheme();
   const todayStr = formatDate(new Date());
   const currentWeekDates = getCurrentWeekDates(todayStr);
 
@@ -212,9 +197,6 @@ export default function HomeScreen({ token, onNavigate }: Props) {
   const [tasks, setTasks] = useState<TaskSummary[]>(() =>
     normalizeTaskList(getCachedSync(`tasks_${monthKey}`), todayStr)
   );
-  const [newTask, setNewTask] = useState("");
-  const [addingTask, setAddingTask] = useState(false);
-
   const [habits, setHabits] = useState<HabitSummary[]>(() => {
     const cached = getCachedSync(`habits_${monthKey}`);
     return Array.isArray(cached) ? cached : [];
@@ -228,7 +210,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
 
   const surfaceStyle = {
     backgroundColor: colors.card,
-    borderColor: darkMode ? colors.borderSubtle : "transparent",
+    borderColor: colors.border,
   };
 
   // Suscripción en tiempo real a cambios desde Tareas / Hábitos / Notas
@@ -385,19 +367,6 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     return true;
   }
 
-  async function handleAddTask() {
-    if (!newTask.trim() || addingTask) return;
-    setAddingTask(true);
-    try {
-      const ok = await createTaskForDate(newTask, selectedDate, false);
-      if (ok) setNewTask("");
-    } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo añadir la tarea.");
-    } finally {
-      setAddingTask(false);
-    }
-  }
-
   async function handleAddModalTask() {
     if (!modalTaskTitle.trim() || addingModalTask) return;
     setAddingModalTask(true);
@@ -488,23 +457,6 @@ export default function HomeScreen({ token, onNavigate }: Props) {
     }, 500);
   };
 
-  // --- Siguiente tarea y Próximo examen ---
-  const sortedPendingRegular = tasks
-    .filter((t) => !t.completed && !t.isExam)
-    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
-  const nextTask =
-    sortedPendingRegular.find((t) => t.due_date >= todayStr) ||
-    sortedPendingRegular[0] ||
-    null;
-
-  const sortedPendingExams = tasks
-    .filter((t) => !t.completed && t.isExam)
-    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
-  const nextExam =
-    sortedPendingExams.find((t) => t.due_date >= todayStr) ||
-    sortedPendingExams[0] ||
-    null;
-
   // --- Cálculos del progreso y calendario ---
   const selectedDayTasks = tasks.filter((t) => t.due_date === selectedDate);
   const completedDayTasks = selectedDayTasks.filter((t) => t.completed).length;
@@ -536,6 +488,18 @@ export default function HomeScreen({ token, onNavigate }: Props) {
 
   const getWeeklyCount = (habit: HabitSummary) =>
     currentWeekDates.reduce((acc, d) => acc + ((habit.logs?.[d] || 0) > 0 ? 1 : 0), 0);
+  const currentStreak = Math.max(
+    0,
+    ...habits.map((habit) => getDailyStreak(habit, todayStr))
+  );
+  const weekActivity = currentWeekDates.map((dateStr) =>
+    habits.some((habit) => {
+      const value = habit.logs?.[dateStr] || 0;
+      return isWeeklyHabit(habit)
+        ? value > 0
+        : value >= Math.max(1, habit.goal);
+    })
+  );
 
   return (
     <>
@@ -594,95 +558,6 @@ export default function HomeScreen({ token, onNavigate }: Props) {
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
-
-        {/* Tarjeta destacada: Siguiente tarea */}
-        <View style={[styles.surface, styles.highlightCard, surfaceStyle]}>
-          <View style={styles.highlightTopRow}>
-            <Text style={[styles.highlightEyebrow, { color: colors.primary }]}>
-              SIGUIENTE TAREA
-            </Text>
-            {nextTask && (
-              <View style={[styles.dayChipBadge, { backgroundColor: colors.primarySoft }]}>
-                <Text style={[styles.dayChipBadgeText, { color: colors.primaryText }]}>
-                  {getRelativeDayLabel(nextTask.due_date, todayStr)}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {nextTask ? (
-            <View style={styles.highlightMainRow}>
-              <TouchableOpacity
-                onPress={() => handleToggleTask(nextTask.id)}
-                style={[styles.largeCheckbox, { borderColor: colors.primary }]}
-              />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[styles.highlightBigTitle, { color: colors.text }]}
-                  numberOfLines={2}
-                >
-                  {nextTask.title}
-                </Text>
-                <Text style={[styles.highlightDateSub, { color: colors.textMuted }]}>
-                  {formatReadableDate(nextTask.due_date)}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <Text style={[styles.highlightEmpty, { color: colors.textMuted }]}>
-              No tienes tareas pendientes.
-            </Text>
-          )}
-        </View>
-
-        {/* Tarjeta destacada: Próximo examen */}
-        <View
-          style={[
-            styles.surface,
-            styles.highlightCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: nextExam ? colors.exam : darkMode ? colors.borderSubtle : "transparent",
-            },
-          ]}
-        >
-          <View style={styles.highlightTopRow}>
-            <Text style={[styles.highlightEyebrow, { color: colors.exam }]}>
-              PRÓXIMO EXAMEN
-            </Text>
-            {nextExam && (
-              <View style={[styles.dayChipBadge, { backgroundColor: colors.examSoft }]}>
-                <Text style={[styles.dayChipBadgeText, { color: colors.exam }]}>
-                  {getRelativeDayLabel(nextExam.due_date, todayStr)}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {nextExam ? (
-            <View style={styles.highlightMainRow}>
-              <TouchableOpacity
-                onPress={() => handleToggleTask(nextExam.id)}
-                style={[styles.largeCheckbox, { borderColor: colors.exam }]}
-              />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[styles.highlightBigTitle, { color: colors.text }]}
-                  numberOfLines={2}
-                >
-                  {nextExam.title}
-                </Text>
-                <Text style={[styles.highlightDateSub, { color: colors.textMuted }]}>
-                  {formatReadableDate(nextExam.due_date)}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <Text style={[styles.highlightEmpty, { color: colors.textMuted }]}>
-              Ningún examen próximo programado.
-            </Text>
-          )}
         </View>
 
         {/* Progreso del día */}
@@ -749,6 +624,93 @@ export default function HomeScreen({ token, onNavigate }: Props) {
               {completedDayTasks}/{selectedDayTasks.length}
             </Text>
           </View>
+        </View>
+
+        {/* Agenda del día */}
+        <View style={[styles.surface, surfaceStyle]}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Agenda del día
+            </Text>
+            <TouchableOpacity onPress={() => onNavigate("tasks")}>
+              <Text style={[styles.linkText, { color: colors.primary }]}>
+                Ver todas
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {selectedDayTasks.length === 0 ? (
+            <Text style={[styles.quietEmptyText, { color: colors.textMuted }]}>
+              Día libre. No hay tareas para esta fecha.
+            </Text>
+          ) : (
+            <View>
+              {selectedDayTasks.map((task, idx) => (
+                <View
+                  key={task.id}
+                  style={[
+                    styles.listRow,
+                    idx < selectedDayTasks.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <TouchableOpacity
+                    onPress={() => handleToggleTask(task.id)}
+                    style={styles.taskToggleArea}
+                  >
+                    <View
+                      style={[
+                        styles.thingsCheckbox,
+                        task.completed
+                          ? {
+                              backgroundColor: task.isExam ? colors.exam : colors.primary,
+                              borderColor: task.isExam ? colors.exam : colors.primary,
+                            }
+                          : { borderColor: task.isExam ? colors.exam : colors.textMuted },
+                      ]}
+                    >
+                      {task.completed && <Text style={styles.checkMark}>✓</Text>}
+                    </View>
+                    <Text
+                      style={[
+                        styles.taskTitleText,
+                        { color: task.completed ? colors.textMuted : colors.text },
+                        task.completed && styles.lineThrough,
+                      ]}
+                    >
+                      {task.title}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {task.isExam && (
+                    <View style={[styles.examBadge, { backgroundColor: colors.examSoft }]}>
+                      <Text style={[styles.examBadgeText, { color: colors.exam }]}>
+                        Examen
+                      </Text>
+                    </View>
+                  )}
+
+                  <TouchableOpacity
+                    onPress={() => handleDeleteTask(task.id)}
+                    style={styles.smallDeleteBtn}
+                  >
+                    <AppIcon name="x" size={14} color={colors.textMuted} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          )}
+
+          <TouchableOpacity
+            onPress={handleOpenFullDayModal}
+            style={[styles.addTaskButton, { backgroundColor: colors.primarySoft }]}
+          >
+            <Text style={[styles.addTaskButtonText, { color: colors.primaryText }]}>
+              + Añadir tarea
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* Calendario mensual con color distinto para exámenes */}
@@ -902,115 +864,6 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           </View>
         </View>
 
-        {/* Agenda del día */}
-        <View style={[styles.surface, surfaceStyle]}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Agenda del día
-            </Text>
-            <TouchableOpacity onPress={() => onNavigate("tasks")}>
-              <Text style={[styles.linkText, { color: colors.primary }]}>
-                Ver todas
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.inlineForm}>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  flex: 1,
-                  backgroundColor: colors.inputBg,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="Nueva tarea..."
-              placeholderTextColor={colors.textMuted}
-              value={newTask}
-              onChangeText={setNewTask}
-              onSubmitEditing={handleAddTask}
-            />
-            <TouchableOpacity
-              onPress={handleAddTask}
-              disabled={addingTask || !newTask.trim()}
-              style={[
-                styles.primaryBtn,
-                { backgroundColor: colors.primary },
-                (addingTask || !newTask.trim()) && styles.disabled,
-              ]}
-            >
-              <Text style={styles.primaryBtnText}>
-                {addingTask ? "..." : "Añadir"}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {selectedDayTasks.length === 0 ? (
-            <Text style={[styles.quietEmptyText, { color: colors.textMuted }]}>
-              Día libre. No hay tareas para esta fecha.
-            </Text>
-          ) : (
-            <View>
-              {selectedDayTasks.map((task, idx) => (
-                <View
-                  key={task.id}
-                  style={[
-                    styles.listRow,
-                    idx < selectedDayTasks.length - 1 && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: colors.borderSubtle,
-                    },
-                  ]}
-                >
-                  <TouchableOpacity
-                    onPress={() => handleToggleTask(task.id)}
-                    style={styles.taskToggleArea}
-                  >
-                    <View
-                      style={[
-                        styles.thingsCheckbox,
-                        task.completed
-                          ? {
-                              backgroundColor: task.isExam ? colors.exam : colors.primary,
-                              borderColor: task.isExam ? colors.exam : colors.primary,
-                            }
-                          : { borderColor: task.isExam ? colors.exam : colors.textMuted },
-                      ]}
-                    >
-                      {task.completed && <Text style={styles.checkMark}>✓</Text>}
-                    </View>
-                    <Text
-                      style={[
-                        styles.taskTitleText,
-                        { color: task.completed ? colors.textMuted : colors.text },
-                        task.completed && styles.lineThrough,
-                      ]}
-                    >
-                      {task.title}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {task.isExam && (
-                    <View style={[styles.examBadge, { backgroundColor: colors.examSoft }]}>
-                      <Text style={[styles.examBadgeText, { color: colors.exam }]}>
-                        Examen
-                      </Text>
-                    </View>
-                  )}
-
-                  <TouchableOpacity
-                    onPress={() => handleDeleteTask(task.id)}
-                    style={styles.smallDeleteBtn}
-                  >
-                    <AppIcon name="x" size={14} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-
         {/* Hábitos de hoy */}
         <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.sectionHeader}>
@@ -1118,6 +971,53 @@ export default function HomeScreen({ token, onNavigate }: Props) {
           )}
         </View>
 
+        {/* Racha semanal */}
+        <View style={[styles.surface, surfaceStyle]}>
+          <View style={styles.sectionHeader}>
+            <View>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Tu constancia
+              </Text>
+              <Text style={[styles.streakSubtitle, { color: colors.textMuted }]}>
+                Racha actual · {currentStreak} días
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => onNavigate("habits")}>
+              <Text style={[styles.linkText, { color: colors.primary }]}>
+                Ver hábitos
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.weekActivityRow}>
+            {currentWeekDates.map((dateStr, index) => (
+              <View key={dateStr} style={styles.weekActivityItem}>
+                <Text style={[styles.weekActivityLabel, { color: colors.textMuted }]}>
+                  {["L", "M", "X", "J", "V", "S", "D"][index]}
+                </Text>
+                <View
+                  style={[
+                    styles.weekActivityTile,
+                    {
+                      backgroundColor: weekActivity[index]
+                        ? colors.primary
+                        : colors.pillBg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.weekActivityDate,
+                      { color: weekActivity[index] ? "#FFFFFF" : colors.textSecondary },
+                    ]}
+                  >
+                    {Number(dateStr.split("-")[2])}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+
         {/* Notas rápidas */}
         <View style={[styles.surface, surfaceStyle]}>
           <View style={styles.sectionHeader}>
@@ -1186,7 +1086,7 @@ export default function HomeScreen({ token, onNavigate }: Props) {
               styles.modalCard,
               {
                 backgroundColor: colors.card,
-                borderColor: darkMode ? colors.borderSubtle : "transparent",
+                borderColor: colors.border,
               },
             ]}
           >
@@ -1351,10 +1251,10 @@ export default function HomeScreen({ token, onNavigate }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 18,
-    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
-    gap: 14,
+    gap: 18,
   },
   headerBlock: {
     flexDirection: "row",
@@ -1364,9 +1264,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   mainDateHeading: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: "700",
-    letterSpacing: -0.7,
+    letterSpacing: -0.9,
     textTransform: "capitalize",
   },
   dateSubRow: {
@@ -1389,15 +1289,15 @@ const styles = StyleSheet.create({
   },
   pillBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingVertical: 8,
+    borderRadius: 99,
   },
   pillBtnText: {
     fontSize: 12,
     fontWeight: "600",
   },
   surface: {
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 16,
     shadowColor: "#0F172A",
@@ -1406,65 +1306,16 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 1,
   },
-  highlightCard: {
-    paddingVertical: 15,
-    gap: 10,
-  },
-  highlightTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  highlightEyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-  },
-  dayChipBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 7,
-  },
-  dayChipBadgeText: {
-    fontSize: 11,
-    fontWeight: "600",
-    textTransform: "capitalize",
-  },
-  highlightMainRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  largeCheckbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
-    borderWidth: 2,
-  },
-  highlightBigTitle: {
-    fontSize: 19,
-    fontWeight: "700",
-    letterSpacing: -0.4,
-  },
-  highlightDateSub: {
-    fontSize: 12,
-    marginTop: 2,
-    textTransform: "capitalize",
-  },
-  highlightEmpty: {
-    fontSize: 14,
-  },
   progressStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    paddingVertical: 14,
+    gap: 16,
+    paddingVertical: 16,
   },
   miniRingBase: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -1474,55 +1325,55 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 0,
     top: 0,
-    width: 23,
-    height: 46,
+    width: 46,
+    height: 92,
     overflow: "hidden",
   },
   miniRingLeftMask: {
     position: "absolute",
     left: 0,
     top: 0,
-    width: 23,
-    height: 46,
+    width: 46,
+    height: 92,
     overflow: "hidden",
   },
   miniRingRotatorRight: {
     position: "absolute",
-    left: -23,
+    left: -46,
     top: 0,
-    width: 46,
-    height: 46,
+    width: 92,
+    height: 92,
   },
   miniRingRotatorLeft: {
     position: "absolute",
     left: 0,
     top: 0,
-    width: 46,
-    height: 46,
+    width: 92,
+    height: 92,
   },
   miniRingFillLeft: {
     position: "absolute",
     left: 0,
     top: 0,
-    width: 23,
-    height: 46,
+    width: 46,
+    height: 92,
   },
   miniRingFillRight: {
     position: "absolute",
     right: 0,
     top: 0,
-    width: 23,
-    height: 46,
+    width: 46,
+    height: 92,
   },
   miniRingInner: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     alignItems: "center",
     justifyContent: "center",
   },
   miniRingPct: {
-    fontSize: 11,
+    fontSize: 18,
     fontWeight: "700",
     letterSpacing: -0.3,
   },
@@ -1538,7 +1389,7 @@ const styles = StyleSheet.create({
   countPill: {
     paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 99,
   },
   countPillText: {
     fontSize: 12,
@@ -1649,35 +1500,59 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     letterSpacing: -0.3,
+  },
+  streakSubtitle: {
+    fontSize: 12,
+    marginTop: 3,
+  },
+  weekActivityRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  weekActivityItem: {
+    flex: 1,
+    alignItems: "center",
+    gap: 6,
+  },
+  weekActivityLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  weekActivityTile: {
+    width: "100%",
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  weekActivityDate: {
+    fontSize: 12,
+    fontWeight: "600",
   },
   linkText: {
     fontSize: 13,
     fontWeight: "600",
   },
-  inlineForm: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 8,
+  addTaskButton: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 12,
+    borderRadius: 14,
+  },
+  addTaskButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
   },
   input: {
     borderRadius: 11,
     paddingHorizontal: 13,
     paddingVertical: 10,
     fontSize: 14,
-  },
-  primaryBtn: {
-    paddingHorizontal: 15,
-    borderRadius: 11,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryBtnText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
   },
   disabled: {
     opacity: 0.45,

@@ -345,7 +345,7 @@ function MainApp() {
               <Text style={styles.avatarInitial}>{userInitial}</Text>
             </View>
             <Text style={[styles.topTitle, { color: colors.text }]} numberOfLines={1}>
-              {displayName ? `Hola, ${displayName}` : "Hola"}
+              {displayName || "Hola"}
             </Text>
           </View>
 
@@ -460,9 +460,9 @@ function MainApp() {
       <View style={styles.authWrap}>
         <View style={styles.authHeader}>
           <View style={[styles.authLogoBadge, { backgroundColor: colors.primary }]}>
-            <MinimalTabIcon tab="tasks" color="#FFFFFF" />
+            <MinimalTabIcon tab="notes" color="#FFFFFF" />
           </View>
-          <Text style={[styles.title, { color: colors.text }]}>FocusFlow</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Agenda</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
             {isRegisterMode
               ? "Crea tu cuenta personal"

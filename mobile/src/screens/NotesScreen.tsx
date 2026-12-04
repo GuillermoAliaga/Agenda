@@ -54,7 +54,7 @@ function extractNormalizedNotes(data: any): NoteItem[] {
 }
 
 export default function NotesScreen({ token }: Props) {
-  const { darkMode, colors } = useTheme();
+  const { colors } = useTheme();
 
   const [notes, setNotes] = useState<NoteItem[]>(() =>
     extractNormalizedNotes(getCachedSync<any>("notes_all"))
@@ -75,7 +75,7 @@ export default function NotesScreen({ token }: Props) {
 
   const surfaceStyle = {
     backgroundColor: colors.card,
-    borderColor: darkMode ? colors.borderSubtle : "transparent",
+    borderColor: colors.border,
   };
 
   const persistNotesCache = useCallback(async (updatedNotes: NoteItem[]) => {
@@ -503,10 +503,10 @@ export default function NotesScreen({ token }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 18,
-    paddingTop: 6,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     paddingBottom: 32,
-    gap: 14,
+    gap: 18,
   },
   headerRow: {
     flexDirection: "row",
@@ -520,17 +520,18 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   heading: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: "700",
-    letterSpacing: -0.7,
+    letterSpacing: -0.9,
   },
   syncingTag: {
     fontSize: 11,
   },
   primaryBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 10,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    borderRadius: 14,
   },
   primaryBtnText: {
     color: "#FFFFFF",
@@ -541,9 +542,9 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   surface: {
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
-    padding: 16,
+    padding: 14,
     shadowColor: "#0F172A",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
@@ -551,11 +552,11 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   searchInput: {
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   emptyWrap: {
     paddingVertical: 28,
@@ -569,7 +570,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   noteRow: {
-    paddingVertical: 13,
+    paddingVertical: 15,
   },
   noteRowHeader: {
     flexDirection: "row",
@@ -580,7 +581,7 @@ const styles = StyleSheet.create({
   noteRowTitle: {
     flex: 1,
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: "600",
     letterSpacing: -0.2,
   },
   pinStar: {
@@ -598,7 +599,7 @@ const styles = StyleSheet.create({
   editorScreenWrap: {
     flex: 1,
     paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingTop: 12,
     paddingBottom: 14,
   },
   editorTopBar: {
@@ -624,17 +625,17 @@ const styles = StyleSheet.create({
   },
   actionChip: {
     paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: 8,
+    borderRadius: 99,
   },
   actionChipText: {
     fontSize: 12,
     fontWeight: "600",
   },
   editorTitleInput: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "700",
-    letterSpacing: -0.5,
+    letterSpacing: -0.7,
     marginBottom: 12,
   },
   editorBodyInput: {
