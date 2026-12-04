@@ -65,7 +65,7 @@ export default function Login({ onLogin }: LoginProps) {
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xl shadow-lg shadow-blue-600/30 ring-1 ring-white/20 mb-3.5">
             F
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">FocusFlow</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Agenda</h1>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
             {mode === 'login'
               ? 'Bienvenido de nuevo. Entra a tu espacio diario.'
@@ -148,7 +148,7 @@ export default function Login({ onLogin }: LoginProps) {
             {loading
               ? 'Conectando...'
               : mode === 'login'
-              ? 'Entrar a FocusFlow'
+              ? 'Entrar a Agenda'
               : 'Registrarme'}
           </button>
         </form>

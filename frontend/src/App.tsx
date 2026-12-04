@@ -190,13 +190,6 @@ function formatReadableDate(dateStr: string): string {
   });
 }
 
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Buenos días';
-  if (hour < 20) return 'Buenas tardes';
-  return 'Buenas noches';
-}
-
 function getCurrentWeekDates(referenceDateStr: string): string[] {
   const [y, m, d] = referenceDateStr.split('-').map(Number);
   const date = new Date(y, m - 1, d);
@@ -293,6 +286,7 @@ export default function App() {
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('todas');
   const [taskSearch, setTaskSearch] = useState('');
   const [addingTask, setAddingTask] = useState(false);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
 
   // --- Hábitos ---
   const [habits, setHabits] = useState<Habit[]>([]);
@@ -626,6 +620,7 @@ export default function App() {
       }
 
       setNewTask('');
+      setShowQuickAdd(false);
 
       const dueMonthKey = dueDate.slice(0, 7);
       if (dueMonthKey !== monthKey) {
@@ -898,8 +893,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#F6F7FB] dark:bg-[#09090D] text-zinc-900 dark:text-zinc-100 antialiased selection:bg-blue-500/20 relative">
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-gradient-to-b from-blue-500/[0.06] via-indigo-500/[0.02] to-transparent dark:from-blue-500/[0.09] dark:via-indigo-500/[0.03] -z-0" />
+    <div className="min-h-screen flex flex-col md:flex-row bg-white dark:bg-[#09090D] text-[#15172B] dark:text-zinc-100 antialiased selection:bg-[#4F5BD5]/20 relative">
 
       {/* ==================== TOAST FLOTANTE ==================== */}
       {toast && (
@@ -930,19 +924,16 @@ export default function App() {
       {/* ==================== HEADER MÓVIL ==================== */}
       <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl border-b border-zinc-200/70 dark:border-zinc-800/80">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-md shadow-blue-600/25">
-            F
+          <div className="w-9 h-9 rounded-full bg-[#4F5BD5]/10 text-[#4F5BD5] flex items-center justify-center font-semibold text-sm">
+            {userInitial}
           </div>
-          <div>
-            <h1 className="font-bold text-sm tracking-tight leading-none">FocusFlow</h1>
-            <p className="text-[11px] text-zinc-400 mt-0.5">@{username}</p>
-          </div>
+          <span className="text-sm font-medium">{username}</span>
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setDarkMode(!darkMode)}
-            className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center text-zinc-600 dark:text-zinc-300 cursor-pointer"
+            className="w-10 h-10 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 cursor-pointer"
             title="Cambiar tema"
           >
             {darkMode ? (
@@ -958,7 +949,7 @@ export default function App() {
           </button>
           <button
             onClick={handleLogout}
-            className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/40 flex items-center justify-center text-red-500 cursor-pointer"
+            className="w-10 h-10 rounded-full border border-zinc-200 dark:border-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 cursor-pointer"
             title="Cerrar sesión"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -969,7 +960,7 @@ export default function App() {
       </header>
 
       {/* ==================== SIDEBAR ESCRITORIO ==================== */}
-      <aside className="hidden md:flex w-68 shrink-0 sticky top-0 h-screen bg-white/85 dark:bg-zinc-950/80 backdrop-blur-2xl border-r border-zinc-200/70 dark:border-zinc-800/80 flex-col justify-between p-5 z-20">
+      <aside className="hidden md:flex w-[240px] shrink-0 sticky top-0 h-screen bg-white dark:bg-zinc-950/80 border-r border-[#E4E6EF] dark:border-zinc-800 flex-col justify-between p-5 z-20">
         <div>
           <div className="flex items-center justify-between px-2 py-1.5 mb-7">
             <div className="flex items-center gap-3">
@@ -977,7 +968,7 @@ export default function App() {
                 F
               </div>
               <div>
-                <h1 className="font-bold text-[15px] tracking-tight leading-tight">FocusFlow</h1>
+                <h1 className="font-bold text-[15px] tracking-tight leading-tight">Agenda</h1>
                 <p className="text-[11px] font-medium text-zinc-400">Productividad personal</p>
               </div>
             </div>
@@ -992,51 +983,18 @@ export default function App() {
                   onClick={() => setActiveTab(item.id)}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-all duration-200 cursor-pointer ${
                     active
-                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-md shadow-zinc-900/10 dark:shadow-white/5'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/90 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100'
+                      ? 'bg-[#4F5BD5]/10 text-[#4F5BD5] dark:bg-[#4F5BD5]/20 dark:text-[#AEB4FF]'
+                      : 'text-[#5B6075] dark:text-zinc-400 hover:bg-zinc-100/90 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   <span className="flex items-center gap-3">
                     {item.icon}
                     <span>{item.label}</span>
                   </span>
-                  {item.badge !== undefined && (
-                    <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${
-                        active
-                          ? 'bg-white/20 dark:bg-zinc-900/15 text-white dark:text-zinc-900'
-                          : 'bg-zinc-100 dark:bg-zinc-800/90 text-zinc-500 dark:text-zinc-400'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
                 </button>
               );
             })}
           </nav>
-
-          <div className="mt-7 p-4 rounded-2xl bg-gradient-to-br from-blue-50/90 to-indigo-50/60 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-200/50 dark:border-blue-900/40">
-            <div className="flex items-center justify-between text-xs font-semibold text-blue-950 dark:text-blue-200">
-              <span>Resumen de hoy</span>
-              <span className="tabular-nums text-blue-600 dark:text-blue-400">
-                {habitsCompletedToday}/{habits.length}
-              </span>
-            </div>
-            <div className="w-full h-1.5 bg-blue-200/60 dark:bg-blue-950 rounded-full overflow-hidden mt-2.5">
-              <div
-                className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full transition-all duration-500"
-                style={{
-                  width: `${habits.length > 0 ? Math.round((habitsCompletedToday / habits.length) * 100) : 0}%`,
-                }}
-              />
-            </div>
-            <p className="text-[11px] text-blue-900/60 dark:text-blue-300/60 mt-2">
-              {bestStreak > 0
-                ? `Mejor racha activa: ${bestStreak} ${bestStreak === 1 ? 'día' : 'días'}`
-                : 'Completa tus hábitos para iniciar racha'}
-            </p>
-          </div>
         </div>
 
         <div className="space-y-2 pt-4 border-t border-zinc-200/70 dark:border-zinc-800/80">
@@ -1084,17 +1042,17 @@ export default function App() {
       </aside>
 
       {/* ==================== MAIN ==================== */}
-      <main className="relative z-10 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-9 pb-24 md:pb-10 overflow-y-auto">
-        {/* ---------- VISTA 1: INICIO (BENTO DASHBOARD PREMIUM) ---------- */}
+      <main className="relative z-10 flex-1 px-5 py-6 md:px-10 md:py-6 pb-24 md:pb-10 overflow-y-auto">
+        {/* ---------- VISTA 1: INICIO ---------- */}
         {activeTab === 'inicio' && (
-          <div className="max-w-6xl mx-auto space-y-6">
+          <div className="max-w-xl mx-auto md:mx-0 grid grid-cols-1 gap-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400 capitalize">
+                <p className="text-xs font-medium uppercase tracking-[0.08em] text-[#5B6075] dark:text-zinc-400 capitalize">
                   {formatReadableDate(selectedDate)}
                 </p>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
-                  {getGreeting()}, {username}
+                <h2 className="text-[32px] leading-tight font-bold tracking-tight mt-1 text-[#15172B] dark:text-white">
+                  {selectedDate === todayStr ? 'Hoja de hoy' : 'Agenda del día'}
                 </h2>
               </div>
 
@@ -1106,38 +1064,31 @@ export default function App() {
                       setCurrentMonth(new Date(now.getFullYear(), now.getMonth(), 1));
                       setSelectedDate(todayStr);
                     }}
-                    className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition cursor-pointer"
+                    className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-[#4F5BD5]/10 text-[#4F5BD5] hover:bg-[#4F5BD5]/15 transition cursor-pointer"
                   >
                     Volver a hoy
                   </button>
                 )}
-                <button
-                  onClick={() => setActiveTab('habitos')}
-                  className="text-xs font-semibold px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-sm hover:border-blue-300 dark:hover:border-blue-800 transition cursor-pointer"
-                >
-                  + Nuevo hábito
-                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-              <div className="md:col-span-6 bg-white/95 dark:bg-zinc-900/90 backdrop-blur-sm rounded-[28px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-none p-6 flex flex-col items-center justify-between">
-                <div className="w-full flex items-center justify-between mb-1">
+            <div className="contents">
+              <div className="order-1 grid grid-cols-[7rem_1fr] grid-rows-[auto_1fr] gap-x-5 gap-y-1 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)]">
+                <div className="col-start-2 row-start-1 flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-semibold">Progreso del día</h3>
-                    <p className="text-[11px] text-zinc-400">Tareas completadas</p>
+                    <h3 className="text-xs font-medium uppercase tracking-[0.08em] text-[#5B6075] dark:text-zinc-400">Trazos de hoy</h3>
                   </div>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 tabular-nums">
-                    {completedDayTasks}/{selectedDayTasks.length}
+                  <span className="text-xs font-semibold text-[#5B6075] dark:text-zinc-400 tabular-nums">
+                    {completedDayTasks} de {selectedDayTasks.length}
                   </span>
                 </div>
 
-                <div className="relative flex items-center justify-center my-2">
-                  <svg className="w-40 h-40 -rotate-90" viewBox="0 0 150 150">
+                <div className="col-start-1 row-span-2 row-start-1 relative flex items-center justify-center">
+                  <svg className="w-28 h-28 -rotate-90" viewBox="0 0 150 150">
                     <defs>
                       <linearGradient id="progressGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#3B82F6" />
-                        <stop offset="100%" stopColor="#6366F1" />
+                        <stop offset="0%" stopColor="#2D8CF0" />
+                        <stop offset="100%" stopColor="#4F5BD5" />
                       </linearGradient>
                     </defs>
                     <circle
@@ -1147,7 +1098,7 @@ export default function App() {
                       fill="none"
                       stroke="currentColor"
                       strokeWidth="12"
-                      className="text-zinc-100 dark:text-zinc-800/90"
+                      className="text-[#F3F4F8] dark:text-zinc-800"
                     />
                     <circle
                       cx="75"
@@ -1163,47 +1114,44 @@ export default function App() {
                     />
                   </svg>
                   <div className="absolute flex flex-col items-center">
-                    <span className="text-3xl font-bold tracking-tight tabular-nums">
-                      {progressPercent}%
-                    </span>
-                    <span className="text-[11px] font-medium text-zinc-400">
-                      {selectedDayTasks.length === 0 ? 'Libre' : 'completado'}
+                    <span className="text-2xl font-bold tracking-tight tabular-nums text-[#15172B] dark:text-white">
+                      {progressPercent} %
                     </span>
                   </div>
                 </div>
 
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center">
+                <p className="col-start-2 row-start-2 self-start text-sm text-[#5B6075] dark:text-zinc-400">
                   {selectedDayTasks.length === 0
                     ? 'Añade tu primera tarea del día abajo'
                     : progressPercent === 100
                     ? '¡Objetivo del día completado!'
-                    : `Te ${selectedDayTasks.length - completedDayTasks === 1 ? 'queda' : 'quedan'} ${
-                        selectedDayTasks.length - completedDayTasks
-                      } por cerrar`}
+                    : `Sigue el ritmo: quedan ${selectedDayTasks.length - completedDayTasks} ${selectedDayTasks.length - completedDayTasks === 1 ? 'tarea' : 'tareas'} por cerrar.`}
                 </p>
               </div>
 
-              <div className="md:col-span-6 bg-white/95 dark:bg-zinc-900/90 backdrop-blur-sm rounded-[28px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-none p-6 flex flex-col justify-between">
+              <div className="order-3 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)]">
                 <div className="max-w-xs w-full mx-auto">
                   <div className="flex items-center justify-between mb-3.5">
-                    <h3 className="text-sm font-semibold capitalize">{monthLabel}</h3>
+                    <h3 className="font-heading text-base font-bold tracking-tight capitalize text-[#15172B] dark:text-white">{monthLabel}</h3>
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => changeMonth(-1)}
-                        className="w-7 h-7 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs transition cursor-pointer"
+                        aria-label="Mes anterior"
+                        className="w-8 h-8 rounded-full hover:bg-[#F3F4F8] dark:hover:bg-zinc-800 text-lg text-[#5B6075] transition cursor-pointer"
                       >
                         ←
                       </button>
                       <button
                         onClick={() => changeMonth(1)}
-                        className="w-7 h-7 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs transition cursor-pointer"
+                        aria-label="Mes siguiente"
+                        className="w-8 h-8 rounded-full hover:bg-[#F3F4F8] dark:hover:bg-zinc-800 text-lg text-[#5B6075] transition cursor-pointer"
                       >
                         →
                       </button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-zinc-400 mb-1.5">
+                  <div className="grid grid-cols-7 text-center text-[10px] font-medium uppercase tracking-wide text-[#8E93A5] mb-1">
                     {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
                       <div key={d} className="w-9 mx-auto">
                         {d}
@@ -1211,7 +1159,7 @@ export default function App() {
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-7 gap-y-1.5">
+                  <div className="grid grid-cols-7 gap-y-1">
                     {calendarCells.map((dateStr, idx) => {
                       if (!dateStr) return <div key={`empty-${idx}`} className="w-9 h-9 mx-auto" />;
                       const dayTasks = tasks.filter((t) => t.due_date === dateStr);
@@ -1225,12 +1173,12 @@ export default function App() {
                           key={dateStr}
                           onClick={() => setSelectedDate(dateStr)}
                           title={hasTasks ? `${dayTasks.length} ${dayTasks.length === 1 ? 'tarea' : 'tareas'}` : undefined}
-                          className={`relative w-9 h-9 mx-auto rounded-xl text-xs font-medium flex flex-col items-center justify-center transition-all cursor-pointer tabular-nums ${
+                          className={`relative w-9 h-9 mx-auto rounded-full text-sm font-medium flex flex-col items-center justify-center transition-all cursor-pointer tabular-nums ${
                             isSelected
-                              ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-semibold shadow-md shadow-blue-600/25'
+                              ? 'bg-[#4F5BD5] text-white font-semibold'
                               : isToday
-                              ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 font-semibold ring-1 ring-blue-500/30'
-                              : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+                              ? 'text-[#4F5BD5] dark:text-[#AEB4FF] font-semibold ring-1 ring-[#4F5BD5]/30'
+                              : 'hover:bg-[#F3F4F8] dark:hover:bg-zinc-800 text-[#15172B] dark:text-zinc-300'
                           }`}
                         >
                           <span className="leading-none">{Number(dateStr.split('-')[2])}</span>
@@ -1241,7 +1189,7 @@ export default function App() {
                                   ? 'bg-white'
                                   : allDone
                                   ? 'bg-emerald-500'
-                                  : 'bg-blue-500'
+                                  : 'bg-[#2D8CF0]'
                               }`}
                             />
                           )}
@@ -1251,9 +1199,9 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-center gap-4 text-[11px] text-zinc-400 mt-3 pt-2 border-t border-zinc-100 dark:border-zinc-800/70">
+                <div className="flex items-center justify-center gap-4 text-[11px] text-[#8E93A5] mt-3 pt-2 border-t border-[#E4E6EF] dark:border-zinc-800/70">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#2D8CF0]" />
                     Con tareas
                   </span>
                   <span className="inline-flex items-center gap-1.5">
@@ -1264,105 +1212,96 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-7 bg-white/95 dark:bg-zinc-900/90 backdrop-blur-sm rounded-[28px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-none p-6 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
+            <div className="contents">
+              <div id="home-agenda" className="order-2">
+                <div className="flex items-end justify-between">
                   <div>
-                    <h3 className="text-base font-bold tracking-tight">Agenda del día</h3>
-                    <p className="text-xs text-zinc-400 tabular-nums">{selectedDate}</p>
+                    <h3 className="font-heading text-lg font-bold tracking-tight">Agenda</h3>
                   </div>
-                  <button
-                    onClick={() => setActiveTab('tareas')}
-                    className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  >
-                    Ver todas →
-                  </button>
+                  <span className="text-xs font-medium uppercase tracking-[0.08em] text-[#5B6075] dark:text-zinc-400">
+                    {selectedDate === todayStr ? 'Hoy' : formatReadableDate(selectedDate)}
+                  </span>
                 </div>
 
-                <form onSubmit={handleAddTask} className="flex gap-2 mb-4">
-                  <input
-                    type="text"
-                    value={newTask}
-                    onChange={(e) => setNewTask(e.target.value)}
-                    placeholder="¿Qué quieres lograr hoy?"
-                    className="flex-1 px-4 py-3 text-sm bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition"
-                  />
-                  <button
-                    type="submit"
-                    disabled={addingTask}
-                    className="px-5 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-semibold rounded-2xl hover:opacity-95 disabled:opacity-60 shadow-md shadow-blue-600/20 transition cursor-pointer"
-                  >
-                    {addingTask ? 'Añadiendo...' : 'Añadir'}
-                  </button>
-                </form>
-
-                <ul className="space-y-2 flex-1">
+                <ul className="mt-3 overflow-hidden rounded-2xl border border-[#E4E6EF] dark:border-zinc-800 bg-white dark:bg-zinc-900 divide-y divide-[#E4E6EF] dark:divide-zinc-800 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)]">
                   {selectedDayTasks.length === 0 && (
-                    <div className="py-10 text-center rounded-2xl bg-zinc-50/70 dark:bg-zinc-950/40 border border-dashed border-zinc-200 dark:border-zinc-800">
-                      <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-                        Día despejado
-                      </p>
-                      <p className="text-xs text-zinc-400 mt-0.5">
-                        No tienes tareas programadas para esta fecha.
-                      </p>
-                    </div>
+                    <li className="px-4 py-7 text-center">
+                      <p className="text-sm font-medium text-[#5B6075] dark:text-zinc-300">Día despejado</p>
+                      <p className="mt-1 text-xs text-[#8E93A5] dark:text-zinc-500">No tienes tareas programadas para esta fecha.</p>
+                    </li>
                   )}
                   {selectedDayTasks.map((task) => (
-                    <li
-                      key={task.id}
-                      className="group flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/50 dark:border-zinc-800/70 hover:border-blue-300/70 dark:hover:border-blue-800/70 transition"
-                    >
+                    <li key={task.id} className="flex items-center gap-3 px-4 py-3.5">
                       <button
                         type="button"
                         onClick={() => handleToggleTask(task.id)}
-                        className="flex items-center gap-3 flex-1 text-left cursor-pointer"
+                        aria-label={task.completed ? 'Marcar como pendiente' : 'Marcar como completada'}
+                        className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center transition ${
+                          task.completed
+                            ? 'border-[#4F5BD5] text-[#4F5BD5]'
+                            : 'border-[#5B6075]/45 dark:border-zinc-600 hover:border-[#4F5BD5]'
+                        }`}
                       >
-                        <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-all ${
-                            task.completed
-                              ? 'bg-gradient-to-br from-blue-500 to-indigo-600 border-transparent text-white shadow-sm'
-                              : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 group-hover:border-blue-500'
-                          }`}
-                        >
-                          {task.completed && (
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                            </svg>
-                          )}
-                        </span>
-                        <span
-                          className={`text-sm font-medium transition ${
-                            task.completed
-                              ? 'line-through text-zinc-400'
-                              : 'text-zinc-800 dark:text-zinc-100'
-                          }`}
-                        >
-                          {task.title}
-                        </span>
+                        {task.completed && (
+                          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                            <path d="M5 17L19 7" />
+                          </svg>
+                        )}
                       </button>
-
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-sm font-medium ${task.completed ? 'text-[#5B6075] line-through decoration-[#4F5BD5] decoration-2 dark:text-zinc-500' : 'text-[#15172B] dark:text-zinc-100'}`}>
+                          {task.title}
+                        </p>
+                        <p className="text-xs text-[#5B6075] dark:text-zinc-400">
+                          {task.completed ? 'Completada' : 'Pendiente'}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => handleDeleteTask(task.id)}
-                        className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 rounded-xl flex items-center justify-center text-xs text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
+                        aria-label={`Eliminar ${task.title}`}
+                        className="w-8 h-8 shrink-0 rounded-full text-[#8E93A5] hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
                       >
-                        ✕
+                        <span aria-hidden="true">×</span>
                       </button>
                     </li>
                   ))}
                 </ul>
+
+                {showQuickAdd ? (
+                  <form onSubmit={handleAddTask} className="mt-3 flex gap-2">
+                  <input
+                    autoFocus
+                    type="text"
+                    value={newTask}
+                    onChange={(e) => setNewTask(e.target.value)}
+                    placeholder="¿Qué quieres lograr?"
+                    className="min-w-0 flex-1 rounded-xl bg-[#F3F4F8] dark:bg-zinc-800 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-[#4F5BD5]/25"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingTask}
+                    className="rounded-xl bg-gradient-to-r from-[#2D8CF0] to-[#4F5BD5] px-4 py-3 text-sm font-medium text-white shadow-[0_8px_20px_-10px_#4F5BD5] disabled:opacity-60"
+                  >
+                    {addingTask ? 'Añadiendo...' : 'Añadir'}
+                  </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAdd(true)}
+                    className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#F3F4F8] dark:bg-zinc-800 text-sm font-medium text-[#15172B] dark:text-zinc-100 hover:bg-[#E9EAF1] dark:hover:bg-zinc-700 transition"
+                  >
+                    <span className="text-lg leading-none">+</span> Añadir tarea
+                  </button>
+                )}
               </div>
 
-              <div className="lg:col-span-5 space-y-5">
-                <div className="bg-white/95 dark:bg-zinc-900/90 backdrop-blur-sm rounded-[28px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-none p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-base font-bold tracking-tight">Hábitos de hoy</h3>
-                    <button
-                      onClick={() => setActiveTab('habitos')}
-                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      Ver mes →
-                    </button>
+              <div className="contents">
+                <div className="order-4 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)] p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="font-heading text-lg font-bold tracking-tight">Hábitos de hoy</h3>
+                    <span className="text-xs font-medium uppercase tracking-[0.08em] text-[#5B6075] dark:text-zinc-400">Hilos</span>
                   </div>
 
                   {habits.length === 0 ? (
@@ -1370,7 +1309,7 @@ export default function App() {
                       <p className="text-xs text-zinc-400">Crea tus hábitos en la pestaña Hábitos.</p>
                     </div>
                   ) : (
-                    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
+                    <div className="divide-y divide-[#E4E6EF] dark:divide-zinc-800">
                       {habits.map((habit) => {
                         const weekly = isWeeklyHabit(habit);
                         const quantifiable = isQuantifiableHabit(habit);
@@ -1384,12 +1323,14 @@ export default function App() {
                         return (
                           <div
                             key={habit.id}
-                            className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-950/60 border border-zinc-200/50 dark:border-zinc-800/70"
+                            className="flex items-center gap-3 py-3.5 first:pt-0 last:pb-0"
                           >
-                            <div className="flex items-center justify-between gap-2 mb-2">
-                              <div className="min-w-0">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#4F5BD5]/10 text-[#4F5BD5]" aria-hidden="true">
+                              {habit.name.toLowerCase().includes('agua') ? '◉' : habit.name.toLowerCase().includes('leer') ? '▤' : '↻'}
+                            </span>
+                            <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
-                                  <p className="text-sm font-semibold leading-tight truncate">
+                                  <p className="text-sm font-medium leading-tight truncate text-[#15172B] dark:text-zinc-100">
                                     {habit.name}
                                   </p>
                                   {streak > 0 && (
@@ -1398,7 +1339,7 @@ export default function App() {
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[11px] text-zinc-400 tabular-nums mt-0.5">
+                                <p className="text-xs text-[#5B6075] dark:text-zinc-400 tabular-nums mt-0.5">
                                   {weekly
                                     ? `${weeklyCount} / ${habit.goal} esta semana`
                                     : quantifiable
@@ -1407,28 +1348,18 @@ export default function App() {
                                     ? 'Completado hoy'
                                     : 'Pendiente hoy'}
                                 </p>
+                                <div className="w-full h-[3px] bg-[#4F5BD5]/15 rounded-full overflow-hidden mt-2 relative">
+                                  <div className="h-full bg-[#4F5BD5] rounded-full transition-all duration-300" style={{ width: `${pct}%` }} />
+                                  <span className="absolute right-0 top-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full bg-[#2D8CF0]" />
+                                </div>
                               </div>
                               <button
                                 onClick={() => updateHabitValue(habit, todayStr, 1)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${
-                                  pct >= 100
-                                    ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25'
-                                    : 'bg-blue-600 text-white hover:bg-blue-500 shadow-sm shadow-blue-600/20'
-                                }`}
+                                aria-label={`Avanzar hábito: ${habit.name}`}
+                                className="w-11 h-11 shrink-0 rounded-full border-[1.5px] border-[#4F5BD5] text-[#4F5BD5] text-xl hover:bg-[#4F5BD5]/10"
                               >
-                                {quantifiable ? '+1' : val > 0 ? '✓' : 'Marcar'}
+                                {pct >= 100 ? '✓' : '+'}
                               </button>
-                            </div>
-                            <div className="w-full h-1.5 bg-zinc-200/80 dark:bg-zinc-800 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${
-                                  pct >= 100
-                                    ? 'bg-emerald-500'
-                                    : 'bg-gradient-to-r from-blue-500 to-indigo-600'
-                                }`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
                           </div>
                         );
                       })}
@@ -1436,31 +1367,41 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="bg-white/95 dark:bg-zinc-900/90 backdrop-blur-sm rounded-[28px] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-none p-5">
+                <div className="order-5 flex items-center gap-4 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)]">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#F3F4F8] dark:bg-zinc-800 text-[#4F5BD5]" aria-hidden="true">✦</div>
+                  <div>
+                    <p className="font-heading text-2xl font-bold tracking-tight text-[#15172B] dark:text-white">
+                      {bestStreak} {bestStreak === 1 ? 'día' : 'días'}
+                    </p>
+                    <p className="text-sm text-[#5B6075] dark:text-zinc-400">de racha en hábito diario</p>
+                  </div>
+                </div>
+
+                <div className="order-6 rounded-2xl border border-[#E4E6EF]/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-[0_1px_2px_rgba(21,23,43,0.04),0_8px_24px_-12px_rgba(21,23,43,0.10)] p-5">
                   <div className="flex items-center justify-between mb-2.5">
-                    <h3 className="text-sm font-bold tracking-tight">Notas rápidas</h3>
+                    <h3 className="font-heading text-lg font-bold tracking-tight">Nota rápida</h3>
                     <div className="flex items-center gap-2.5">
                       {quickNote.trim() && (
                         <button
                           onClick={() => handleQuickNoteChange('')}
-                          className="text-[11px] font-medium text-zinc-400 hover:text-red-500 transition cursor-pointer"
+                          className="text-xs font-medium text-[#5B6075] hover:text-red-500 transition cursor-pointer"
                         >
                           Limpiar
                         </button>
                       )}
                       <button
                         onClick={() => setActiveTab('notas')}
-                        className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        className="text-xs font-medium text-[#4F5BD5] hover:underline cursor-pointer"
                       >
-                        Abrir notas →
+                        Ver notas
                       </button>
                     </div>
                   </div>
                   <textarea
                     value={quickNote}
                     onChange={(e) => handleQuickNoteChange(e.target.value)}
-                    placeholder="Apunta una idea rápida antes de que se escape..."
-                    className="w-full h-28 resize-none bg-zinc-50/90 dark:bg-zinc-950/70 border border-zinc-200/60 dark:border-zinc-800/70 rounded-2xl p-3.5 text-sm text-zinc-700 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none focus:border-blue-500 transition"
+                    placeholder="Anota una idea antes de que se escape..."
+                    className="w-full min-h-24 resize-y bg-transparent pr-5 text-sm text-[#15172B] dark:text-zinc-100 placeholder:text-[#8E93A5] focus:outline-none"
                   />
                 </div>
               </div>
@@ -2303,6 +2244,19 @@ export default function App() {
         )}
       </main>
 
+      {activeTab === 'inicio' && (
+        <button
+          type="button"
+          onClick={() => {
+            setShowQuickAdd(true);
+            document.getElementById('home-agenda')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+          className="fixed right-5 bottom-[5.5rem] md:right-10 md:bottom-10 z-20 flex min-h-[52px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#2D8CF0] to-[#4F5BD5] px-5 text-sm font-medium text-white shadow-[0_14px_30px_-12px_#4F5BD5]"
+        >
+          <span className="text-xl leading-none">+</span> Nueva tarea
+        </button>
+      )}
+
       {/* ==================== BARRA INFERIOR MÓVIL ==================== */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-2xl border-t border-zinc-200/80 dark:border-zinc-800/80 px-3 py-2">
         <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
@@ -2314,17 +2268,12 @@ export default function App() {
                 onClick={() => setActiveTab(item.id)}
                 className={`relative flex flex-col items-center justify-center py-1.5 rounded-2xl transition cursor-pointer ${
                   active
-                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50/80 dark:bg-blue-950/50'
+                    ? 'text-[#4F5BD5] dark:text-[#AEB4FF]'
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
                 {item.icon}
                 <span className="text-[10px] font-semibold mt-1">{item.label}</span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="min-w-4 h-4 px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums mt-0.5">
-                    {item.badge}
-                  </span>
-                )}
               </button>
             );
           })}
