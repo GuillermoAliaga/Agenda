@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { apiRequest } from "../api/client";
-import { getCached, getCachedSync, setCached, subscribeCache } from "../cache/store";
+import { getCached, getCachedSync, setCached, subscribeCache, toggleTaskOptimistic } from "../cache/store";
 import { useTheme } from "../theme";
 import AppIcon from "../components/AppIcon";
 
@@ -241,37 +241,8 @@ export default function TasksScreen({ token }: Props) {
     }
   }
 
-  async function handleToggleTask(id: number) {
-    const target = tasks.find((t) => t.id === id);
-    if (!target) return;
-
-    setTasks((prev) => {
-      const next = prev.map((t) =>
-        t.id === id ? { ...t, completed: !t.completed } : t
-      );
-      setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
-      return next;
-    });
-
-    try {
-      const updated = await apiRequest(`/tasks/${id}/toggle`, { method: "PATCH" }, token);
-      setTasks((prev) => {
-        const next = prev.map((t) =>
-          t.id === id ? { ...t, completed: Boolean(updated.completed) } : t
-        );
-        setCached(`tasks_${monthKey}`, toCachedTasksPayload(next));
-        return next;
-      });
-    } catch (err: any) {
-      setTasks((prev) => {
-        const reverted = prev.map((t) =>
-          t.id === id ? { ...t, completed: target.completed } : t
-        );
-        setCached(`tasks_${monthKey}`, toCachedTasksPayload(reverted));
-        return reverted;
-      });
-      Alert.alert("Error", err?.message || "No se pudo actualizar.");
-    }
+  function handleToggleTask(id: number) {
+    toggleTaskOptimistic(monthKey, id, token);
   }
 
   async function handleDeleteTask(id: number) {
