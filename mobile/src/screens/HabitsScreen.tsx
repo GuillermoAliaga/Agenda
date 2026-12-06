@@ -107,6 +107,52 @@ function normalizeHabits(raw: unknown): HabitItem[] {
   }));
 }
 
+/**
+ * Calcula un color progresivo desde muy claro (1 paso) hasta el verde completo (meta alcanzada).
+ */
+function getProgressiveCellStyle(
+  val: number,
+  goal: number,
+  weekly: boolean,
+  quantifiable: boolean,
+  darkMode: boolean,
+  emeraldColor: string,
+  textSecondary: string
+): { bg: string; textColor: string; badgeColor: string } {
+  if (val <= 0) {
+    return {
+      bg: "transparent",
+      textColor: textSecondary,
+      badgeColor: textSecondary,
+    };
+  }
+
+  const target = weekly ? 1 : Math.max(1, goal);
+  const ratio = Math.min(1, val / target);
+
+  if (ratio >= 1 || !quantifiable) {
+    return {
+      bg: emeraldColor,
+      textColor: "#FFFFFF",
+      badgeColor: "#FFFFFF",
+    };
+  }
+
+  // Escala progresiva de opacidad entre 0.14 (muy claro) y 0.82 (casi lleno)
+  const alpha = Number((0.14 + ratio * 0.68).toFixed(2));
+  const bg = darkMode
+    ? `rgba(52, 211, 153, ${alpha})`
+    : `rgba(16, 185, 129, ${alpha})`;
+
+  // Cuando la celda supera ~55% de intensidad, el texto pasa a blanco para mantener contraste
+  const useLightText = ratio >= 0.55;
+  return {
+    bg,
+    textColor: useLightText ? "#FFFFFF" : darkMode ? "#A7F3D0" : "#065F46",
+    badgeColor: useLightText ? "#FFFFFF" : darkMode ? "#6EE7B7" : "#047857",
+  };
+}
+
 export default function HabitsScreen({ token }: Props) {
   const { darkMode, colors } = useTheme();
   const todayStr = formatDate(new Date());
@@ -138,11 +184,12 @@ export default function HabitsScreen({ token }: Props) {
   const [unitInput, setUnitInput] = useState("");
   const [creating, setCreating] = useState(false);
 
-  // Pop-up de confirmación y edición manual para días anteriores
+  // Pop-up de edición manual (para días anteriores o pulsación larga en hoy)
   const [editDayModal, setEditDayModal] = useState<{
     habit: HabitItem;
     dateStr: string;
     currentVal: number;
+    isToday: boolean;
   } | null>(null);
   const [manualValueInput, setManualValueInput] = useState("0");
 
@@ -259,6 +306,8 @@ export default function HabitsScreen({ token }: Props) {
   }
 
   async function handleLogDate(habit: HabitItem, dateStr: string, explicitVal?: number) {
+    if (dateStr > todayStr) return;
+
     const currentVal = habit.logs?.[dateStr] || 0;
     const quantifiable = isQuantifiableHabit(habit);
 
@@ -296,12 +345,25 @@ export default function HabitsScreen({ token }: Props) {
     }
   }
 
+  function openDayManualModal(habit: HabitItem, dateStr: string) {
+    if (dateStr > todayStr) return;
+    const currentVal = habit.logs?.[dateStr] || 0;
+    setManualValueInput(String(currentVal));
+    setEditDayModal({
+      habit,
+      dateStr,
+      currentVal,
+      isToday: dateStr === todayStr,
+    });
+  }
+
   function handleCalendarCellPress(habit: HabitItem, dateStr: string) {
+    if (dateStr > todayStr) return;
+
     const currentVal = habit.logs?.[dateStr] || 0;
     const quantifiable = isQuantifiableHabit(habit);
 
     if (dateStr === todayStr) {
-      // Si es hoy y es cuantificable, suma +1 directamente
       if (quantifiable) {
         void handleLogDate(habit, dateStr, currentVal + 1);
       } else {
@@ -310,16 +372,10 @@ export default function HabitsScreen({ token }: Props) {
       return;
     }
 
-    // Si es un día anterior (u otro día), abrir pop-up de confirmación y edición manual
-    setManualValueInput(String(currentVal));
-    setEditDayModal({
-      habit,
-      dateStr,
-      currentVal,
-    });
+    openDayManualModal(habit, dateStr);
   }
 
-  function handleConfirmPastDayEdit() {
+  function handleConfirmDayEdit() {
     if (!editDayModal) return;
     const parsed = Math.max(0, parseInt(manualValueInput, 10) || 0);
     void handleLogDate(editDayModal.habit, editDayModal.dateStr, parsed);
@@ -717,26 +773,41 @@ export default function HabitsScreen({ token }: Props) {
                               );
                             }
 
-                            const val = habit.logs?.[dateStr] || 0;
-                            const isDone = weekly ? val > 0 : val >= habit.goal;
-                            const isPartial = !isDone && val > 0;
+                            const isFuture = dateStr > todayStr;
                             const isToday = dateStr === todayStr;
+                            const val = isFuture ? 0 : habit.logs?.[dateStr] || 0;
+                            const isDone = weekly ? val > 0 : val >= habit.goal;
                             const dayNumber = Number(dateStr.split("-")[2]);
+
+                            const cellStyle = getProgressiveCellStyle(
+                              val,
+                              habit.goal,
+                              weekly,
+                              quantifiable,
+                              darkMode,
+                              colors.emerald,
+                              colors.textSecondary
+                            );
 
                             return (
                               <TouchableOpacity
                                 key={dateStr}
+                                disabled={isFuture}
+                                activeOpacity={0.75}
                                 onPress={() => handleCalendarCellPress(habit, dateStr)}
+                                onLongPress={() => {
+                                  if (isToday) {
+                                    openDayManualModal(habit, dateStr);
+                                  }
+                                }}
+                                delayLongPress={320}
                                 style={[
                                   styles.weekDayCell,
                                   {
-                                    backgroundColor: isDone
-                                      ? colors.emerald
-                                      : isPartial
-                                      ? colors.primarySoft
-                                      : "transparent",
+                                    backgroundColor: cellStyle.bg,
                                     borderWidth: isToday && !isDone ? 1.5 : 0,
                                     borderColor: colors.primary,
+                                    opacity: isFuture ? 0.35 : 1,
                                   },
                                 ]}
                               >
@@ -744,24 +815,22 @@ export default function HabitsScreen({ token }: Props) {
                                   style={[
                                     styles.weekDayNum,
                                     {
-                                      color: isDone
-                                        ? "#FFFFFF"
-                                        : isToday
+                                      color: isFuture
+                                        ? colors.textMuted
+                                        : isToday && val === 0
                                         ? colors.primary
-                                        : colors.textSecondary,
+                                        : cellStyle.textColor,
                                       fontWeight: isDone || isToday ? "700" : "600",
                                     },
                                   ]}
                                 >
                                   {dayNumber}
                                 </Text>
-                                {quantifiable && val > 0 && (
+                                {!isFuture && quantifiable && val > 0 && (
                                   <Text
                                     style={[
                                       styles.cellCountBadge,
-                                      {
-                                        color: isDone ? "#FFFFFF" : colors.primaryText,
-                                      },
+                                      { color: cellStyle.badgeColor },
                                     ]}
                                   >
                                     {val}
@@ -781,7 +850,7 @@ export default function HabitsScreen({ token }: Props) {
         )}
       </ScrollView>
 
-      {/* Pop-up de confirmación y edición manual para un día anterior */}
+      {/* Pop-up de edición manual (día anterior o mantener pulsado Hoy) */}
       <Modal
         visible={Boolean(editDayModal)}
         transparent
@@ -813,7 +882,9 @@ export default function HabitsScreen({ token }: Props) {
                     {editDayModal.habit.name}
                   </Text>
                   <Text style={[styles.modalSubDate, { color: colors.textMuted }]}>
-                    {formatReadableDate(editDayModal.dateStr)}
+                    {editDayModal.isToday
+                      ? `Hoy · ${formatReadableDate(editDayModal.dateStr)}`
+                      : formatReadableDate(editDayModal.dateStr)}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -838,7 +909,9 @@ export default function HabitsScreen({ token }: Props) {
                     : "Estado actual: Sin completar"}
                 </Text>
                 <Text style={[styles.confirmQuestionText, { color: colors.textMuted }]}>
-                  ¿Seguro que quieres editar este día?
+                  {editDayModal.isToday
+                    ? "Introduce directamente la cantidad total de hoy:"
+                    : "¿Seguro que quieres editar este día?"}
                 </Text>
               </View>
 
@@ -863,6 +936,7 @@ export default function HabitsScreen({ token }: Props) {
                     value={manualValueInput}
                     onChangeText={setManualValueInput}
                     selectTextOnFocus
+                    autoFocus
                   />
 
                   <TouchableOpacity
@@ -944,7 +1018,7 @@ export default function HabitsScreen({ token }: Props) {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  onPress={handleConfirmPastDayEdit}
+                  onPress={handleConfirmDayEdit}
                   style={[styles.modalSaveBtn, { backgroundColor: colors.primary }]}
                 >
                   <Text style={styles.modalSaveText}>Guardar cambio</Text>
