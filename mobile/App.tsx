@@ -31,6 +31,16 @@ function getCurrentMonthKey(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function formatUserDisplay(name: string): { formattedName: string; initial: string } {
+  const clean = name.trim();
+  if (!clean) {
+    return { formattedName: "Usuario", initial: "U" };
+  }
+  const formattedName = clean.charAt(0).toUpperCase() + clean.slice(1);
+  const initial = clean.charAt(0).toUpperCase();
+  return { formattedName, initial };
+}
+
 function extractUsernameFromJwt(token: string | null): string {
   if (!token) return "";
   try {
@@ -194,6 +204,7 @@ function WelcomeSplash({
 }) {
   const { darkMode, colors } = useTheme();
   const [entering, setEntering] = useState(false);
+  const { formattedName, initial } = formatUserDisplay(username);
 
   // Animaciones de entrada escalonadas
   const containerOpacity = useRef(new Animated.Value(1)).current;
@@ -214,7 +225,7 @@ function WelcomeSplash({
   const btnPressScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    // 1. Entrada escalonada (logo -> textos -> línea -> botón)
+    // 1. Entrada escalonada (inicial -> textos -> línea -> botón)
     Animated.sequence([
       Animated.parallel([
         Animated.spring(logoScale, {
@@ -264,7 +275,7 @@ function WelcomeSplash({
       ]),
     ]).start();
 
-    // 2. Halo respirando detrás del logo
+    // 2. Halo respirando detrás de la inicial
     const loop = Animated.loop(
       Animated.sequence([
         Animated.parallel([
@@ -359,7 +370,7 @@ function WelcomeSplash({
         <StatusBar style={darkMode ? "light" : "dark"} />
 
         <View style={styles.welcomeCenter}>
-          {/* Logo con halo animado */}
+          {/* Inicial del usuario con halo animado */}
           <View style={styles.welcomeLogoWrap}>
             <Animated.View
               style={[
@@ -381,11 +392,11 @@ function WelcomeSplash({
                 },
               ]}
             >
-              <Text style={styles.welcomeLogoText}>A</Text>
+              <Text style={styles.welcomeLogoText}>{initial}</Text>
             </Animated.View>
           </View>
 
-          {/* Saludo y nombre */}
+          {/* Saludo y nombre capitalizado */}
           <Animated.View
             style={[
               styles.welcomeTextBlock,
@@ -402,7 +413,7 @@ function WelcomeSplash({
               Bienvenido,
             </Text>
             <Text style={[styles.welcomeUser, { color: colors.text }]}>
-              {username || "Usuario"}
+              {formattedName}
             </Text>
 
             <Animated.View
@@ -621,7 +632,8 @@ function MainApp() {
   }
 
   if (token) {
-    const displayName = (currentUser || extractUsernameFromJwt(token)).trim();
+    const rawUser = (currentUser || extractUsernameFromJwt(token)).trim();
+    const { formattedName: displayName, initial: userInitial } = formatUserDisplay(rawUser);
 
     const navItems: {
       id: TabKey;
@@ -647,7 +659,7 @@ function MainApp() {
           <SafeAreaView style={[styles.appContainer, { backgroundColor: colors.bg }]}>
             <StatusBar style={darkMode ? "light" : "dark"} />
 
-            {/* Cabecera de marca */}
+            {/* Cabecera de marca con inicial del usuario */}
             <View
               style={[
                 styles.topBar,
@@ -660,12 +672,12 @@ function MainApp() {
             >
               <View style={styles.brandRow}>
                 <View style={[styles.brandMark, { backgroundColor: colors.primary }]}>
-                  <Text style={styles.brandMarkText}>A</Text>
+                  <Text style={styles.brandMarkText}>{userInitial}</Text>
                 </View>
                 <View style={styles.brandCopy}>
                   <Text style={[styles.topTitle, { color: colors.text }]}>Agenda</Text>
                   <Text style={[styles.topSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
-                    {displayName ? `Hola, ${displayName}` : "Tu espacio personal"}
+                    {rawUser ? `Hola, ${displayName}` : "Tu espacio personal"}
                   </Text>
                 </View>
               </View>
