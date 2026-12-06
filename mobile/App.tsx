@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  Easing,
   Platform,
   Pressable,
   SafeAreaView,
@@ -184,79 +185,274 @@ const tabIconStyles = StyleSheet.create({
 
 function WelcomeSplash({
   username,
+  onEnterStart,
   onFinish,
 }: {
   username: string;
+  onEnterStart?: () => void;
   onFinish: () => void;
 }) {
   const { darkMode, colors } = useTheme();
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(12)).current;
+  const [entering, setEntering] = useState(false);
+
+  // Animaciones de entrada escalonadas
+  const containerOpacity = useRef(new Animated.Value(1)).current;
+  const containerScale = useRef(new Animated.Value(1)).current;
+  const containerTranslateY = useRef(new Animated.Value(0)).current;
+
+  const logoScale = useRef(new Animated.Value(0.5)).current;
+  const logoOpacity = useRef(new Animated.Value(0)).current;
+  const pulseScale = useRef(new Animated.Value(1)).current;
+  const pulseOpacity = useRef(new Animated.Value(0.35)).current;
+
+  const textOpacity = useRef(new Animated.Value(0)).current;
+  const textTranslateY = useRef(new Animated.Value(18)).current;
+  const lineScaleX = useRef(new Animated.Value(0)).current;
+
+  const btnOpacity = useRef(new Animated.Value(0)).current;
+  const btnTranslateY = useRef(new Animated.Value(22)).current;
+  const btnPressScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 420,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 420,
-        useNativeDriver: true,
-      }),
+    // 1. Entrada escalonada (logo -> textos -> línea -> botón)
+    Animated.sequence([
+      Animated.parallel([
+        Animated.spring(logoScale, {
+          toValue: 1,
+          friction: 6,
+          tension: 65,
+          useNativeDriver: true,
+        }),
+        Animated.timing(logoOpacity, {
+          toValue: 1,
+          duration: 380,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(textOpacity, {
+          toValue: 1,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(textTranslateY, {
+          toValue: 0,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(lineScaleX, {
+          toValue: 1,
+          duration: 480,
+          easing: Easing.out(Easing.exp),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(btnOpacity, {
+          toValue: 1,
+          duration: 360,
+          useNativeDriver: true,
+        }),
+        Animated.spring(btnTranslateY, {
+          toValue: 0,
+          friction: 7,
+          tension: 60,
+          useNativeDriver: true,
+        }),
+      ]),
     ]).start();
 
-    const timer = setTimeout(() => {
-      onFinish();
-    }, 1800);
+    // 2. Halo respirando detrás del logo
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(pulseScale, {
+            toValue: 1.38,
+            duration: 1800,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseOpacity, {
+            toValue: 0.08,
+            duration: 1800,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.parallel([
+          Animated.timing(pulseScale, {
+            toValue: 1,
+            duration: 1800,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulseOpacity, {
+            toValue: 0.32,
+            duration: 1800,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ]),
+      ])
+    );
+    loop.start();
 
-    return () => clearTimeout(timer);
-  }, [onFinish, opacity, translateY]);
+    return () => loop.stop();
+  }, [
+    btnOpacity,
+    btnTranslateY,
+    lineScaleX,
+    logoOpacity,
+    logoScale,
+    pulseOpacity,
+    pulseScale,
+    textOpacity,
+    textTranslateY,
+  ]);
+
+  const handleEnter = () => {
+    if (entering) return;
+    setEntering(true);
+    onEnterStart?.();
+
+    Animated.parallel([
+      Animated.timing(containerOpacity, {
+        toValue: 0,
+        duration: 440,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }),
+      Animated.timing(containerScale, {
+        toValue: 1.07,
+        duration: 460,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }),
+      Animated.timing(containerTranslateY, {
+        toValue: -26,
+        duration: 460,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      onFinish();
+    });
+  };
 
   return (
-    <SafeAreaView style={[styles.welcomeContainer, { backgroundColor: colors.bg }]}>
-      <StatusBar style={darkMode ? "light" : "dark"} />
-      <Pressable style={styles.welcomePressArea} onPress={onFinish}>
-        <Animated.View
-          style={[
-            styles.welcomeContent,
-            {
-              opacity,
-              transform: [{ translateY }],
-            },
-          ]}
-        >
-          <View style={[styles.welcomeLogo, { backgroundColor: colors.primary }]}>
-            <Text style={styles.welcomeLogoText}>A</Text>
+    <Animated.View
+      style={[
+        styles.welcomeOverlay,
+        {
+          backgroundColor: colors.bg,
+          opacity: containerOpacity,
+          transform: [
+            { scale: containerScale },
+            { translateY: containerTranslateY },
+          ],
+        },
+      ]}
+    >
+      <SafeAreaView style={styles.welcomeSafe}>
+        <StatusBar style={darkMode ? "light" : "dark"} />
+
+        <View style={styles.welcomeCenter}>
+          {/* Logo con halo animado */}
+          <View style={styles.welcomeLogoWrap}>
+            <Animated.View
+              style={[
+                styles.welcomePulseRing,
+                {
+                  backgroundColor: colors.primary,
+                  opacity: pulseOpacity,
+                  transform: [{ scale: pulseScale }],
+                },
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.welcomeLogo,
+                {
+                  backgroundColor: colors.primary,
+                  opacity: logoOpacity,
+                  transform: [{ scale: logoScale }],
+                },
+              ]}
+            >
+              <Text style={styles.welcomeLogoText}>A</Text>
+            </Animated.View>
           </View>
 
-          <Text style={[styles.welcomeKicker, { color: colors.textMuted }]}>
-            AGENDA PERSONAL
-          </Text>
-          <Text style={[styles.welcomeGreeting, { color: colors.textSecondary }]}>
-            Bienvenido,
-          </Text>
-          <Text style={[styles.welcomeUser, { color: colors.text }]}>
-            {username || "Usuario"}
-          </Text>
-
-          <View
+          {/* Saludo y nombre */}
+          <Animated.View
             style={[
-              styles.welcomePill,
+              styles.welcomeTextBlock,
               {
-                backgroundColor: colors.primarySoft,
-                borderColor: colors.borderSubtle,
+                opacity: textOpacity,
+                transform: [{ translateY: textTranslateY }],
               },
             ]}
           >
-            <Text style={[styles.welcomePillText, { color: colors.primary }]}>
-              Preparando tu día...
+            <Text style={[styles.welcomeKicker, { color: colors.textMuted }]}>
+              AGENDA PERSONAL
             </Text>
-          </View>
-        </Animated.View>
-      </Pressable>
-    </SafeAreaView>
+            <Text style={[styles.welcomeGreeting, { color: colors.textSecondary }]}>
+              Bienvenido,
+            </Text>
+            <Text style={[styles.welcomeUser, { color: colors.text }]}>
+              {username || "Usuario"}
+            </Text>
+
+            <Animated.View
+              style={[
+                styles.welcomeDivider,
+                {
+                  backgroundColor: colors.primary,
+                  transform: [{ scaleX: lineScaleX }],
+                },
+              ]}
+            />
+          </Animated.View>
+
+          {/* Botón Entrar con efecto táctil */}
+          <Animated.View
+            style={[
+              styles.welcomeBtnWrap,
+              {
+                opacity: btnOpacity,
+                transform: [
+                  { translateY: btnTranslateY },
+                  { scale: btnPressScale },
+                ],
+              },
+            ]}
+          >
+            <Pressable
+              onPress={handleEnter}
+              onPressIn={() => {
+                Animated.spring(btnPressScale, {
+                  toValue: 0.95,
+                  useNativeDriver: true,
+                }).start();
+              }}
+              onPressOut={() => {
+                Animated.spring(btnPressScale, {
+                  toValue: 1,
+                  friction: 5,
+                  useNativeDriver: true,
+                }).start();
+              }}
+              style={[styles.welcomeEnterBtn, { backgroundColor: colors.primary }]}
+            >
+              <Text style={styles.welcomeEnterText}>Entrar</Text>
+              <Text style={styles.welcomeEnterArrow}>→</Text>
+            </Pressable>
+          </Animated.View>
+        </View>
+      </SafeAreaView>
+    </Animated.View>
   );
 }
 
@@ -266,6 +462,9 @@ function MainApp() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [token, setToken] = useState<string | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
+  const appRevealScale = useRef(new Animated.Value(0.96)).current;
+  const appRevealOpacity = useRef(new Animated.Value(0)).current;
+
   const [currentUser, setCurrentUser] = useState<string>(() => {
     const cached = getCachedSync<string>("current_user");
     return typeof cached === "string" ? cached : "";
@@ -285,6 +484,28 @@ function MainApp() {
 
   const topInset =
     Platform.OS === "android" ? Math.max((RNStatusBar.currentHeight || 0) + 10, 32) : 14;
+
+  const resetRevealValues = () => {
+    appRevealScale.setValue(0.96);
+    appRevealOpacity.setValue(0);
+  };
+
+  const triggerAppReveal = () => {
+    Animated.parallel([
+      Animated.timing(appRevealOpacity, {
+        toValue: 1,
+        duration: 420,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(appRevealScale, {
+        toValue: 1,
+        friction: 8,
+        tension: 55,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
 
   useEffect(() => {
     (async () => {
@@ -307,8 +528,9 @@ function MainApp() {
         }
 
         if (saved) {
-          setToken(saved);
+          resetRevealValues();
           setShowWelcome(true);
+          setToken(saved);
           const monthKey = getCurrentMonthKey();
           Promise.all([
             apiRequest(`/tasks?month=${monthKey}`, { method: "GET" }, saved).then((d) =>
@@ -363,6 +585,7 @@ function MainApp() {
       await saveToken(receivedToken);
       await setCached("current_user", resolvedUser);
       setCurrentUser(resolvedUser);
+      resetRevealValues();
       setShowWelcome(true);
       setToken(receivedToken);
       setPassword("");
@@ -383,6 +606,7 @@ function MainApp() {
     clearMemoryCache();
     setToken(null);
     setCurrentUser("");
+    resetRevealValues();
     setShowWelcome(true);
     setActiveTab("home");
     setVisitedTabs({ home: true, tasks: false, habits: false, notes: false });
@@ -399,15 +623,6 @@ function MainApp() {
   if (token) {
     const displayName = (currentUser || extractUsernameFromJwt(token)).trim();
 
-    if (showWelcome) {
-      return (
-        <WelcomeSplash
-          username={displayName}
-          onFinish={() => setShowWelcome(false)}
-        />
-      );
-    }
-
     const navItems: {
       id: TabKey;
       label: string;
@@ -419,125 +634,145 @@ function MainApp() {
     ];
 
     return (
-      <SafeAreaView style={[styles.appContainer, { backgroundColor: colors.bg }]}>
-        <StatusBar style={darkMode ? "light" : "dark"} />
-
-        {/* Cabecera de marca */}
-        <View
+      <View style={[styles.rootShell, { backgroundColor: colors.bg }]}>
+        <Animated.View
           style={[
-            styles.topBar,
+            styles.appRevealWrap,
             {
-              paddingTop: topInset,
-              backgroundColor: colors.bg,
-              borderBottomColor: colors.borderSubtle,
+              opacity: showWelcome ? appRevealOpacity : 1,
+              transform: [{ scale: showWelcome ? appRevealScale : 1 }],
             },
           ]}
         >
-          <View style={styles.brandRow}>
-            <View style={[styles.brandMark, { backgroundColor: colors.primary }]}>
-              <Text style={styles.brandMarkText}>A</Text>
-            </View>
-            <View style={styles.brandCopy}>
-              <Text style={[styles.topTitle, { color: colors.text }]}>Agenda</Text>
-              <Text style={[styles.topSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
-                {displayName ? `Hola, ${displayName}` : "Tu espacio personal"}
-              </Text>
-            </View>
-          </View>
+          <SafeAreaView style={[styles.appContainer, { backgroundColor: colors.bg }]}>
+            <StatusBar style={darkMode ? "light" : "dark"} />
 
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              onPress={toggleDarkMode}
-              style={[styles.iconBtn, { backgroundColor: colors.pillBg }]}
-              accessibilityLabel="Cambiar tema"
+            {/* Cabecera de marca */}
+            <View
+              style={[
+                styles.topBar,
+                {
+                  paddingTop: topInset,
+                  backgroundColor: colors.bg,
+                  borderBottomColor: colors.borderSubtle,
+                },
+              ]}
             >
-              <AppIcon
-                name={darkMode ? "sun" : "moon"}
-                size={16}
-                color={darkMode ? "#F59E0B" : colors.textSecondary}
-              />
-            </TouchableOpacity>
+              <View style={styles.brandRow}>
+                <View style={[styles.brandMark, { backgroundColor: colors.primary }]}>
+                  <Text style={styles.brandMarkText}>A</Text>
+                </View>
+                <View style={styles.brandCopy}>
+                  <Text style={[styles.topTitle, { color: colors.text }]}>Agenda</Text>
+                  <Text style={[styles.topSubtitle, { color: colors.textMuted }]} numberOfLines={1}>
+                    {displayName ? `Hola, ${displayName}` : "Tu espacio personal"}
+                  </Text>
+                </View>
+              </View>
 
-            <TouchableOpacity
-              onPress={handleLogout}
-              style={[styles.iconBtn, { backgroundColor: colors.pillBg }]}
-              accessibilityLabel="Cerrar sesión"
-            >
-              <AppIcon name="log-out" size={16} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={styles.contentArea}>
-          <View style={activeTab === "home" ? styles.visibleTab : styles.hiddenTab}>
-            <HomeScreen
-              token={token}
-              username={displayName}
-              onNavigate={navigateToTab}
-            />
-          </View>
-
-          {visitedTabs.tasks && (
-            <View style={activeTab === "tasks" ? styles.visibleTab : styles.hiddenTab}>
-              <TasksScreen token={token} />
-            </View>
-          )}
-
-          {visitedTabs.habits && (
-            <View style={activeTab === "habits" ? styles.visibleTab : styles.hiddenTab}>
-              <HabitsScreen token={token} />
-            </View>
-          )}
-
-          {visitedTabs.notes && (
-            <View style={activeTab === "notes" ? styles.visibleTab : styles.hiddenTab}>
-              <NotesScreen token={token} />
-            </View>
-          )}
-        </View>
-
-        {/* Barra inferior minimalista monocroma */}
-        <View
-          style={[
-            styles.bottomBar,
-            {
-              backgroundColor: colors.card,
-              borderTopColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            const itemColor = active ? colors.primary : colors.textMuted;
-            return (
-              <TouchableOpacity
-                key={item.id}
-                style={[
-                  styles.bottomTab,
-                  active && { backgroundColor: colors.primarySoft },
-                ]}
-                onPress={() => navigateToTab(item.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={item.label}
-              >
-                <MinimalTabIcon tab={item.id} color={itemColor} />
-                <Text
-                  style={[
-                    styles.bottomLabel,
-                    {
-                      color: itemColor,
-                      fontWeight: active ? "600" : "500",
-                    },
-                  ]}
+              <View style={styles.headerActions}>
+                <TouchableOpacity
+                  onPress={toggleDarkMode}
+                  style={[styles.iconBtn, { backgroundColor: colors.pillBg }]}
+                  accessibilityLabel="Cambiar tema"
                 >
-                  {item.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </SafeAreaView>
+                  <AppIcon
+                    name={darkMode ? "sun" : "moon"}
+                    size={16}
+                    color={darkMode ? "#F59E0B" : colors.textSecondary}
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleLogout}
+                  style={[styles.iconBtn, { backgroundColor: colors.pillBg }]}
+                  accessibilityLabel="Cerrar sesión"
+                >
+                  <AppIcon name="log-out" size={16} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.contentArea}>
+              <View style={activeTab === "home" ? styles.visibleTab : styles.hiddenTab}>
+                <HomeScreen
+                  token={token}
+                  username={displayName}
+                  onNavigate={navigateToTab}
+                />
+              </View>
+
+              {visitedTabs.tasks && (
+                <View style={activeTab === "tasks" ? styles.visibleTab : styles.hiddenTab}>
+                  <TasksScreen token={token} />
+                </View>
+              )}
+
+              {visitedTabs.habits && (
+                <View style={activeTab === "habits" ? styles.visibleTab : styles.hiddenTab}>
+                  <HabitsScreen token={token} />
+                </View>
+              )}
+
+              {visitedTabs.notes && (
+                <View style={activeTab === "notes" ? styles.visibleTab : styles.hiddenTab}>
+                  <NotesScreen token={token} />
+                </View>
+              )}
+            </View>
+
+            {/* Barra inferior minimalista monocroma */}
+            <View
+              style={[
+                styles.bottomBar,
+                {
+                  backgroundColor: colors.card,
+                  borderTopColor: colors.borderSubtle,
+                },
+              ]}
+            >
+              {navItems.map((item) => {
+                const active = activeTab === item.id;
+                const itemColor = active ? colors.primary : colors.textMuted;
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[
+                      styles.bottomTab,
+                      active && { backgroundColor: colors.primarySoft },
+                    ]}
+                    onPress={() => navigateToTab(item.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={item.label}
+                  >
+                    <MinimalTabIcon tab={item.id} color={itemColor} />
+                    <Text
+                      style={[
+                        styles.bottomLabel,
+                        {
+                          color: itemColor,
+                          fontWeight: active ? "600" : "500",
+                        },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </SafeAreaView>
+        </Animated.View>
+
+        {showWelcome && (
+          <WelcomeSplash
+            username={displayName}
+            onEnterStart={triggerAppReveal}
+            onFinish={() => setShowWelcome(false)}
+          />
+        )}
+      </View>
     );
   }
 
@@ -655,41 +890,67 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  welcomeContainer: {
+  rootShell: {
     flex: 1,
   },
-  welcomePressArea: {
+  appRevealWrap: {
+    flex: 1,
+  },
+  welcomeOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 50,
+  },
+  welcomeSafe: {
+    flex: 1,
+  },
+  welcomeCenter: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 28,
+    paddingHorizontal: 32,
   },
-  welcomeContent: {
+  welcomeLogoWrap: {
+    width: 96,
+    height: 96,
     alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 24,
+  },
+  welcomePulseRing: {
+    position: "absolute",
+    width: 78,
+    height: 78,
+    borderRadius: 26,
   },
   welcomeLogo: {
-    width: 68,
-    height: 68,
-    borderRadius: 22,
+    width: 72,
+    height: 72,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 22,
     shadowColor: "#4F5BD5",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 18,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.32,
+    shadowRadius: 20,
+    elevation: 8,
   },
   welcomeLogoText: {
     color: "#FFFFFF",
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: "800",
+  },
+  welcomeTextBlock: {
+    alignItems: "center",
   },
   welcomeKicker: {
     fontSize: 11,
     fontWeight: "700",
-    letterSpacing: 1.8,
-    marginBottom: 8,
+    letterSpacing: 2,
+    marginBottom: 10,
   },
   welcomeGreeting: {
     fontSize: 24,
@@ -697,21 +958,46 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   welcomeUser: {
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: "800",
-    letterSpacing: -0.7,
+    letterSpacing: -0.8,
     marginTop: 2,
     textAlign: "center",
   },
-  welcomePill: {
-    marginTop: 26,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+  welcomeDivider: {
+    width: 44,
+    height: 3.5,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 20,
   },
-  welcomePillText: {
-    fontSize: 12,
+  welcomeBtnWrap: {
+    marginTop: 34,
+    width: "100%",
+    maxWidth: 240,
+  },
+  welcomeEnterBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingVertical: 15,
+    paddingHorizontal: 28,
+    borderRadius: 18,
+    shadowColor: "#4F5BD5",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  welcomeEnterText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+  },
+  welcomeEnterArrow: {
+    color: "#FFFFFF",
+    fontSize: 18,
     fontWeight: "600",
   },
   centered: {
