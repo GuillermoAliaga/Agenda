@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Platform,
+  Pressable,
   SafeAreaView,
   StatusBar as RNStatusBar,
   StyleSheet,
@@ -180,11 +182,90 @@ const tabIconStyles = StyleSheet.create({
   },
 });
 
+function WelcomeSplash({
+  username,
+  onFinish,
+}: {
+  username: string;
+  onFinish: () => void;
+}) {
+  const { darkMode, colors } = useTheme();
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(12)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 420,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 420,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    const timer = setTimeout(() => {
+      onFinish();
+    }, 1800);
+
+    return () => clearTimeout(timer);
+  }, [onFinish, opacity, translateY]);
+
+  return (
+    <SafeAreaView style={[styles.welcomeContainer, { backgroundColor: colors.bg }]}>
+      <StatusBar style={darkMode ? "light" : "dark"} />
+      <Pressable style={styles.welcomePressArea} onPress={onFinish}>
+        <Animated.View
+          style={[
+            styles.welcomeContent,
+            {
+              opacity,
+              transform: [{ translateY }],
+            },
+          ]}
+        >
+          <View style={[styles.welcomeLogo, { backgroundColor: colors.primary }]}>
+            <Text style={styles.welcomeLogoText}>A</Text>
+          </View>
+
+          <Text style={[styles.welcomeKicker, { color: colors.textMuted }]}>
+            AGENDA PERSONAL
+          </Text>
+          <Text style={[styles.welcomeGreeting, { color: colors.textSecondary }]}>
+            Bienvenido,
+          </Text>
+          <Text style={[styles.welcomeUser, { color: colors.text }]}>
+            {username || "Usuario"}
+          </Text>
+
+          <View
+            style={[
+              styles.welcomePill,
+              {
+                backgroundColor: colors.primarySoft,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+          >
+            <Text style={[styles.welcomePillText, { color: colors.primary }]}>
+              Preparando tu día...
+            </Text>
+          </View>
+        </Animated.View>
+      </Pressable>
+    </SafeAreaView>
+  );
+}
+
 function MainApp() {
   const { darkMode, toggleDarkMode, colors } = useTheme();
 
   const [checkingSession, setCheckingSession] = useState(true);
   const [token, setToken] = useState<string | null>(null);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [currentUser, setCurrentUser] = useState<string>(() => {
     const cached = getCachedSync<string>("current_user");
     return typeof cached === "string" ? cached : "";
@@ -227,6 +308,7 @@ function MainApp() {
 
         if (saved) {
           setToken(saved);
+          setShowWelcome(true);
           const monthKey = getCurrentMonthKey();
           Promise.all([
             apiRequest(`/tasks?month=${monthKey}`, { method: "GET" }, saved).then((d) =>
@@ -280,8 +362,9 @@ function MainApp() {
 
       await saveToken(receivedToken);
       await setCached("current_user", resolvedUser);
-      setToken(receivedToken);
       setCurrentUser(resolvedUser);
+      setShowWelcome(true);
+      setToken(receivedToken);
       setPassword("");
       setActiveTab("home");
     } catch (err: any) {
@@ -300,6 +383,7 @@ function MainApp() {
     clearMemoryCache();
     setToken(null);
     setCurrentUser("");
+    setShowWelcome(true);
     setActiveTab("home");
     setVisitedTabs({ home: true, tasks: false, habits: false, notes: false });
   }
@@ -314,6 +398,15 @@ function MainApp() {
 
   if (token) {
     const displayName = (currentUser || extractUsernameFromJwt(token)).trim();
+
+    if (showWelcome) {
+      return (
+        <WelcomeSplash
+          username={displayName}
+          onFinish={() => setShowWelcome(false)}
+        />
+      );
+    }
 
     const navItems: {
       id: TabKey;
@@ -562,6 +655,65 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  welcomeContainer: {
+    flex: 1,
+  },
+  welcomePressArea: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
+  },
+  welcomeContent: {
+    alignItems: "center",
+  },
+  welcomeLogo: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 22,
+    shadowColor: "#4F5BD5",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+    elevation: 6,
+  },
+  welcomeLogoText: {
+    color: "#FFFFFF",
+    fontSize: 30,
+    fontWeight: "800",
+  },
+  welcomeKicker: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1.8,
+    marginBottom: 8,
+  },
+  welcomeGreeting: {
+    fontSize: 24,
+    fontWeight: "500",
+    letterSpacing: -0.4,
+  },
+  welcomeUser: {
+    fontSize: 32,
+    fontWeight: "800",
+    letterSpacing: -0.7,
+    marginTop: 2,
+    textAlign: "center",
+  },
+  welcomePill: {
+    marginTop: 26,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  welcomePillText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
   centered: {
     flex: 1,
     justifyContent: "center",
